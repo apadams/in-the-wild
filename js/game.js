@@ -36,6 +36,12 @@
   var FAINT_FADE_SECS = 0.6;  // fade out, wake by the plane, fade in
   var WAKE_POS = { x: 84, y: 64 };   // next to the plane's nose
 
+  // Phase 3: berries, the inventory, and trees/bushes that run out and grow back
+  var BERRY_HEAL = 1;          // hearts you get back from eating one berry (E)
+  var MAX_BERRIES = 3;         // the berry pouch holds this many (separate from the 3 paw slots)
+  var PICKINGS = 3;            // each tree and bush can be picked this many times...
+  var REGROW_SECS = 60;        // ...and grows back to full this long after its last picking
+
   // Enemy kinds. The wolf is the bear's opposite: 1.5x as fast, scared off by 1 swipe,
   // and it doesn't make the cat drop its stuff.
   var KINDS = {
@@ -92,7 +98,8 @@
 
   ITW.CONST = {
     T: T, COLS: COLS, ROWS: ROWS, MAP_Y: MAP_Y, W: W, H: H,
-    NAMES: NAMES, STAGES: STAGES, MAP: MAP, MAX_ITEMS: MAX_ITEMS
+    NAMES: NAMES, STAGES: STAGES, MAP: MAP, MAX_ITEMS: MAX_ITEMS,
+    BERRY_HEAL: BERRY_HEAL, MAX_BERRIES: MAX_BERRIES, PICKINGS: PICKINGS, REGROW_SECS: REGROW_SECS
   };
 
   // ---------------------------------------------------------------------------
@@ -154,6 +161,8 @@
       attackT: 0, attackCd: 0, hitDone: false, invuln: 0, kbx: 0, kby: 0, hidden: false
     };
     S.items = [];
+    S.berries = 0;
+    S.res = {};      // picked trees/bushes: "tx,ty" -> { left: pickings left, regrow: seconds }
     S.stage = 0;
     S.prog = { stick: 0, moss: 0 };
     S.hearts = MAX_HEARTS;
@@ -166,7 +175,7 @@
     initEnemies(S, FIRST_BEAR_DELAY);
     S.stats = {
       touches: { bear: 0, wolf: 0 }, armorBlocks: 0, faints: 0, maxEnemies: 0, blockedSpawns: 0,
-      spawns: { bear: 0, wolfPairs: 0 }
+      spawns: { bear: 0, wolfPairs: 0 }, berriesEaten: 0, regrown: 0
     };
     S.particles = [];
     S.floaters = [];
@@ -206,18 +215,30 @@
 
   // ---------------------------------------------------------------------------
   // Saving: everything goes into localStorage under one key.
-  // Phase 2 uses "inthewild.save.v2" (adds hearts and armor). A Phase 1 save under
-  // "inthewild.save.v1" is moved over the first time the game loads.
+  // Phase 3 uses "inthewild.save.v3" (adds berries and the picked trees and bushes).
+  // An older save ("inthewild.save.v2" from Phase 2, or "inthewild.save.v1" from
+  // Phase 1) is moved over the first time the game loads.
   // ---------------------------------------------------------------------------
-  var SAVE_KEY = 'inthewild.save.v2';
+  var SAVE_KEY = 'inthewild.save.v3';
+  var V2_SAVE_KEY = 'inthewild.save.v2';
   var OLD_SAVE_KEY = 'inthewild.save.v1';
   ITW.SAVE_KEY = SAVE_KEY;
+  ITW.V2_SAVE_KEY = V2_SAVE_KEY;
   ITW.OLD_SAVE_KEY = OLD_SAVE_KEY;
+
+  function saveRes(S) {
+    var out = {};
+    Object.keys(S.res).forEach(function (k) {
+      var r = S.res[k];
+      out[k] = [r.left, Math.round(r.regrow * 10) / 10];
+    });
+    return out;
+  }
 
   ITW.save = function (S) {
     var c = S.cat, fainted = !!S.faint;
     var data = {
-      version: 2,
+      version: 3,
       name: NAMES[S.nameIdx],
       started: S.hasProgress,
       won: S.won,
@@ -228,7 +249,9 @@
       cat: fainted ? { x: WAKE_POS.x, y: WAKE_POS.y, face: 'right' }
                    : { x: Math.round(c.x), y: Math.round(c.y), face: c.face },
       hearts: fainted ? MAX_HEARTS : S.hearts,
-      armor: S.armorCracked ? 'cracked' : 'ok'
+      armor: S.armorCracked ? 'cracked' : 'ok',
+      berries: S.berries,     // fainting keeps the berries
+      res: saveRes(S)
     };
     try { window.localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) { /* storage off */ }
   };
@@ -242,7 +265,9 @@
     return d && typeof d === 'object' ? d : null;
   }
 
-  function applySave(S, d, fromV1) {
+  // from: 1, 2 or 3 (which version of save this is)
+  function applySave(S, d, from) {
+    var fromV1 = from === 1;
     var idx = NAMES.indexOf(d.name);
     S.nameIdx = idx >= 0 ? idx : 0;
     S.won = !!d.won;
@@ -272,19 +297,41 @@
       S.hearts = h >= 1 && h <= MAX_HEARTS ? h : MAX_HEARTS;
       S.armorCracked = d.armor === 'cracked';
     }
+    // Phase 3: berries and picked trees/bushes. Older saves start with an empty pouch
+    // and every tree and bush full.
+    S.berries = 0;
+    S.res = {};
+    if (from >= 3) {
+      S.berries = Math.max(0, Math.min(MAX_BERRIES, d.berries | 0));
+      var res = d.res && typeof d.res === 'object' ? d.res : {};
+      Object.keys(res).forEach(function (k) {
+        var m = /^(\d+),(\d+)$/.exec(k), v = res[k];
+        if (!m || !Array.isArray(v) || !sourceKind(tileAt(+m[1], +m[2]))) return;
+        var left = Math.max(0, Math.min(PICKINGS, v[0] | 0));
+        var regrow = Math.max(0, Math.min(REGROW_SECS, +v[1] || 0));
+        if (left < PICKINGS) S.res[k] = { left: left, regrow: regrow };
+      });
+    }
   }
 
   ITW.load = function (S) {
     var d = readKey(SAVE_KEY);
-    if (d) { applySave(S, d, false); return true; }
-    var old = readKey(OLD_SAVE_KEY);
+    if (d) { applySave(S, d, 3); return true; }
+    // Move an older save over. Phase 2: same progress, empty berry pouch, every tree and
+    // bush full. Phase 1: the same, plus full hearts and armor in one piece.
+    var from = 2;
+    var old = readKey(V2_SAVE_KEY);
+    if (!old) { from = 1; old = readKey(OLD_SAVE_KEY); }
     if (!old) return false;
-    // Move the Phase 1 save over: same progress, full hearts, armor in one piece.
-    applySave(S, old, true);
+    applySave(S, old, from);
     ITW.save(S);
-    S.migratedFromV1 = true;
+    S.migratedFrom = from;
+    if (from === 1) S.migratedFromV1 = true;
     try {
-      if (window.localStorage.getItem(SAVE_KEY)) window.localStorage.removeItem(OLD_SAVE_KEY);
+      if (window.localStorage.getItem(SAVE_KEY)) {
+        window.localStorage.removeItem(V2_SAVE_KEY);
+        window.localStorage.removeItem(OLD_SAVE_KEY);
+      }
     } catch (e) { /* storage off */ }
     return true;
   };
@@ -292,6 +339,7 @@
   ITW.clearSave = function () {
     try {
       window.localStorage.removeItem(SAVE_KEY);
+      window.localStorage.removeItem(V2_SAVE_KEY);
       window.localStorage.removeItem(OLD_SAVE_KEY);
     } catch (e) { /* storage off */ }
   };
@@ -453,7 +501,48 @@
     return null;
   }
 
-  // Which tile would Space use right now? Prefer the one the cat faces.
+  // ---------------------------------------------------------------------------
+  // Phase 3: trees and bushes run out. Each one can be picked PICKINGS times, then it
+  // is bare. REGROW_SECS after its last picking it is full again, so the den can
+  // always be finished. Only picked ones are kept in S.res; the rest are full.
+  // ---------------------------------------------------------------------------
+  function sourceKind(ch) { return ch === 'T' ? 'tree' : ch === 'B' ? 'bush' : null; }
+  function resKey(tx, ty) { return tx + ',' + ty; }
+
+  function pickingsLeft(S, tx, ty) {
+    var r = S.res[resKey(tx, ty)];
+    return r ? r.left : PICKINGS;
+  }
+  ITW.pickingsLeft = pickingsLeft;
+
+  function takePicking(S, tx, ty) {
+    var k = resKey(tx, ty);
+    var r = S.res[k] || (S.res[k] = { left: PICKINGS, regrow: REGROW_SECS });
+    r.left = Math.max(0, r.left - 1);
+    r.regrow = REGROW_SECS;
+    return r.left;
+  }
+
+  function updateResources(S, dt) {
+    var keys = Object.keys(S.res);
+    for (var i = 0; i < keys.length; i++) {
+      var r = S.res[keys[i]];
+      r.regrow -= dt;
+      if (r.regrow > 0) continue;
+      delete S.res[keys[i]];
+      S.stats.regrown++;
+      var p = keys[i].split(',');
+      var x = +p[0] * T + 8, y = +p[1] * T + 6;
+      burst(S, x, y, [ITW.C.LTGREEN, ITW.C.GREEN, ITW.C.WHITE], 8, 35);
+    }
+  }
+
+  function isBare(S, tx, ty) {
+    return interactKind(tileAt(tx, ty)) !== 'den' && pickingsLeft(S, tx, ty) <= 0;
+  }
+
+  // Which tile would Space use right now? Prefer the one the cat faces, but skip a
+  // bare tree or bush if a full one is also in reach.
   ITW.findTarget = function (S) {
     var c = S.cat;
     var cc = catCenter(c);
@@ -461,7 +550,8 @@
     var px = cc.x + v[0] * 12, py = cc.y + v[1] * 10;
     var ftx = Math.floor(px / T), fty = Math.floor(py / T);
     var kind = interactKind(tileAt(ftx, fty));
-    if (kind) return { tx: ftx, ty: fty, kind: kind };
+    var faced = kind ? { tx: ftx, ty: fty, kind: kind } : null;
+    if (faced && !isBare(S, ftx, fty)) return faced;
 
     var feet = catFeet(c);
     var reach = { x: feet.x - 4, y: feet.y - 6, w: feet.w + 8, h: feet.h + 10 };
@@ -474,9 +564,11 @@
         if (!overlap(reach, { x: tx * T, y: ty * T, w: T, h: T })) continue;
         var dx = tx * T + 8 - cc.x, dy = ty * T + 8 - cc.y;
         var d = dx * dx + dy * dy;
+        if (isBare(S, tx, ty)) d += 1e6; // a bare one only if nothing else is in reach
         if (d < bestD) { bestD = d; best = { tx: tx, ty: ty, kind: k }; }
       }
     }
+    if (faced && (!best || isBare(S, best.tx, best.ty))) return faced;
     return best;
   };
 
@@ -509,18 +601,36 @@
     S.gatherCd = 0.28;
     var fx = target.tx * T + 8, fy = target.ty * T + 4;
     if (target.kind === 'stick' || target.kind === 'moss') {
-      if (S.items.length >= MAX_ITEMS) {
-        toast(S, 'PAWS FULL! TAKE IT TO THE DEN.', 1.8);
+      var isBush = target.kind === 'moss';
+      var what = isBush ? 'BUSH' : 'TREE';
+      if (pickingsLeft(S, target.tx, target.ty) <= 0) {
+        toast(S, 'THIS ' + what + ' IS BARE. IT WILL GROW BACK SOON!', 2.2);
         return;
       }
-      S.items.push(target.kind);
-      if (target.kind === 'stick') {
+      var pawRoom = S.items.length < MAX_ITEMS;
+      var berryRoom = isBush && S.berries < MAX_BERRIES;
+      if (!pawRoom && !berryRoom) {
+        toast(S, isBush ? 'PAWS AND BERRY POUCH FULL!' : 'PAWS FULL! TAKE IT TO THE DEN.', 1.8);
+        return;
+      }
+      var left = takePicking(S, target.tx, target.ty);
+      if (!isBush) {
+        S.items.push('stick');
         floater(S, '+1 STICK', fx - 24, fy - 6, ITW.C.CREAM);
         burst(S, fx, fy + 6, [ITW.C.BROWN, ITW.C.TAN, ITW.C.GREEN], 6, 40);
       } else {
-        floater(S, '+1 MOSS', fx - 21, fy - 6, ITW.C.LTGREEN);
-        burst(S, fx, fy + 6, [ITW.C.LTGREEN, ITW.C.GREEN], 6, 40);
+        // A bush gives moss and a berry, if there is room for them.
+        if (pawRoom) {
+          S.items.push('moss');
+          floater(S, '+1 MOSS', fx - 21, fy - 6, ITW.C.LTGREEN);
+        }
+        if (berryRoom) {
+          S.berries++;
+          floater(S, '+1 BERRY', fx - 24, fy - (pawRoom ? 14 : 6), ITW.C.RED);
+        }
+        burst(S, fx, fy + 6, berryRoom ? [ITW.C.LTGREEN, ITW.C.RED, ITW.C.GREEN] : [ITW.C.LTGREEN, ITW.C.GREEN], 6, 40);
       }
+      if (left <= 0) toast(S, 'THAT ' + what + ' IS BARE NOW. TRY ANOTHER ONE!', 2.2);
       ITW.save(S);
       return;
     }
@@ -560,6 +670,30 @@
     }
     ITW.save(S);
   }
+
+  // ---------------------------------------------------------------------------
+  // E: eat a berry to get a heart back
+  // ---------------------------------------------------------------------------
+  function eatBerry(S) {
+    var c = S.cat;
+    if (S.berries <= 0) {
+      toast(S, 'NO BERRIES. PICK SOME FROM A BUSH!', 2);
+      return false;
+    }
+    if (S.hearts >= MAX_HEARTS) {
+      toast(S, 'YOUR HEARTS ARE FULL. SAVE THE BERRY FOR LATER!', 2);
+      return false;
+    }
+    S.berries--;
+    S.hearts = Math.min(MAX_HEARTS, S.hearts + BERRY_HEAL);
+    S.stats.berriesEaten++;
+    var x = S.inDen ? DEN.x + 16 : c.x + 8, y = S.inDen ? DEN.y : c.y;
+    floater(S, 'YUM! +' + BERRY_HEAL + ' HEART', x - 36, y - 10, ITW.C.RED);
+    if (!S.inDen) burst(S, x, y + 6, [ITW.C.RED, ITW.C.CREAM], 6, 30);
+    ITW.save(S);
+    return true;
+  }
+  ITW.eatBerry = eatBerry;
 
   function startDenEnter(S, win) {
     S.mode = 'denEnter';
@@ -729,6 +863,7 @@
   function updateDenRest(S, dt, input) {
     var R = S.inDen, c = S.cat;
     R.t += dt;
+    if (input.pressed.eat) eatBerry(S);
     var denCx = DEN.x + 16;
     if (S.hearts < MAX_HEARTS) {
       R.heartT += dt;
@@ -805,6 +940,12 @@
       updateSpawner(S, dt);
     }
     if (S.mode === 'denEnter') updateDenEnter(S, dt);
+    if (S.mode === 'play' || S.mode === 'denEnter') {
+      updateResources(S, dt);
+      // Keep the save fresh (where the cat is, regrow timers).
+      S.saveT = (S.saveT || 0) + dt;
+      if (S.saveT > 2) { S.saveT = 0; ITW.save(S); }
+    }
     updateEnemies(S, dt);
     S.heartFlash = Math.max(0, S.heartFlash - dt);
     updateEffects(S, dt);
@@ -865,6 +1006,7 @@
     }
 
     if (input.pressed.attack) startAttack(S);
+    if (input.pressed.eat) eatBerry(S);
     if (input.pressed.space) interact(S);
     if (S.mode !== 'play' || S.inDen) return; // just walked into the den
 
@@ -890,9 +1032,6 @@
       }
     }
 
-    // Keep the save fresh while walking around.
-    S.saveT = (S.saveT || 0) + dt;
-    if (S.saveT > 2) { S.saveT = 0; ITW.save(S); }
   }
 
   function updateDenEnter(S, dt) {
@@ -1376,6 +1515,22 @@
     }
   }
 
+  // Picked trees and bushes: draw the thin or bare look over the full one baked into the map.
+  function drawPickedSources(ctx, S, shake) {
+    var art = ITW.art;
+    Object.keys(S.res).forEach(function (k) {
+      var p = k.split(','), tx = +p[0], ty = +p[1];
+      var kind = sourceKind(tileAt(tx, ty));
+      if (!kind) return;
+      var left = S.res[k].left;
+      var x = tx * T + shake, y = ty * T + MAP_Y;
+      ctx.drawImage(art.grass[(tx * 7 + ty * 13) % art.grass.length], x, y);
+      var img = kind === 'tree' ? (left > 0 ? art.treeThin : art.treeBare)
+                                : (left > 0 ? art.bushThin : art.bushBare);
+      ctx.drawImage(img, x, y);
+    });
+  }
+
   function drawDen(ctx, S) {
     var stage = Math.min(S.stage, 4);
     var img = ITW.art.den[stage];
@@ -1427,21 +1582,12 @@
 
   function drawHUD(ctx, S) {
     var C = ITW.C;
-    // Left: name and the three paw slots.
-    panel(ctx, 2, 2, 112, 14);
+    // Left: the cat's name, and under it the hearts and the armor.
+    panel(ctx, 2, 2, ITW.textWidth(NAMES[S.nameIdx]) + 8, 14);
     ITW.drawText(ctx, NAMES[S.nameIdx], 6, 5, C.CREAM);
-    for (var i = 0; i < MAX_ITEMS; i++) {
-      var sx = 78 + i * 12, sy = 4;
-      ctx.fillStyle = col(C.NAVY);
-      ctx.fillRect(sx, sy, 10, 10);
-      ctx.fillStyle = col(C.IRON);
-      ctx.fillRect(sx, sy, 10, 1); ctx.fillRect(sx, sy + 9, 10, 1);
-      ctx.fillRect(sx, sy, 1, 10); ctx.fillRect(sx + 9, sy, 1, 10);
-      var it = S.items[i];
-      if (it) drawSprite(ctx, ITW.art[it], sx + 1, sy + 1);
-    }
-    // Under it: hearts and the armor.
     drawHearts(ctx, S);
+    // Bottom: the inventory bar.
+    drawInventory(ctx, S);
     // Right: what the den needs next.
     var w = 150, x = W - 2 - w;
     panel(ctx, x, 2, w, 14);
@@ -1467,6 +1613,51 @@
     drawSprite(ctx, ITW.art.stick, cx, 4);
   }
 
+  // Phase 3 inventory bar (bottom left): sticks and moss with counts, three dots for
+  // how full the paws are, and the berry pouch. It fades when the cat walks behind it.
+  var INV = { x: 2, y: H - 15, w: 124, h: 13 };
+  ITW.INV_RECT = INV;
+
+  function drawInventory(ctx, S) {
+    var C = ITW.C, art = ITW.art;
+    var feet = catFeet(S.cat);
+    var behind = !S.cat.hidden && overlap({ x: feet.x, y: feet.y + MAP_Y - 8, w: feet.w, h: feet.h + 8 }, INV);
+    if (behind) ctx.globalAlpha = 0.35;
+    panel(ctx, INV.x, INV.y, INV.w, INV.h);
+    var x = INV.x + 3, ty = INV.y + 3;
+    var nStick = countItems(S, 'stick'), nMoss = countItems(S, 'moss');
+    var pawsFull = S.items.length >= MAX_ITEMS;
+    var countC = pawsFull ? C.ORANGE : C.WHITE;
+    drawSprite(ctx, art.stick, x, INV.y + 2); x += 9;
+    ITW.drawText(ctx, String(nStick), x, ty, countC); x += 9;
+    drawSprite(ctx, art.moss, x, INV.y + 2); x += 9;
+    ITW.drawText(ctx, String(nMoss), x, ty, countC); x += 8;
+    // paw dots: one per thing carried
+    for (var i = 0; i < MAX_ITEMS; i++) {
+      var dx = x + i * 5, dy = INV.y + 5;
+      if (i < S.items.length) {
+        ctx.fillStyle = col(pawsFull ? C.ORANGE : C.CREAM);
+        ctx.fillRect(dx, dy, 4, 4);
+      } else {
+        ctx.fillStyle = col(C.IRON);
+        ctx.fillRect(dx, dy, 4, 4);
+        ctx.fillStyle = col(C.NAVY);
+        ctx.fillRect(dx + 1, dy + 1, 2, 2);
+      }
+    }
+    x += MAX_ITEMS * 5 + 2;
+    ctx.fillStyle = col(C.IRON);
+    ctx.fillRect(x, INV.y + 2, 1, INV.h - 4);
+    x += 4;
+    drawSprite(ctx, art.berry, x, INV.y + 2); x += 9;
+    var bt = S.berries + '/' + MAX_BERRIES;
+    ITW.drawText(ctx, bt, x, ty, S.berries > 0 ? C.WHITE : C.LTGRAY); x += ITW.textWidth(bt) + 6;
+    var canEat = S.berries > 0 && S.hearts < MAX_HEARTS;
+    var blink = canEat && Math.floor(S.time * 2) % 2 === 0;
+    ITW.drawText(ctx, 'E:EAT', x, ty, canEat ? (blink ? C.CREAM : C.ORANGE) : C.IRON);
+    ctx.globalAlpha = 1;
+  }
+
   function drawHearts(ctx, S) {
     var art = ITW.art;
     panel(ctx, 2, 17, 44, 12);
@@ -1486,7 +1677,7 @@
     lines.forEach(function (l) { w = Math.max(w, ITW.textWidth(l)); });
     w += 10;
     var h = lines.length * 9 + 6;
-    var x = Math.round((W - w) / 2), y = H - 6 - h;
+    var x = Math.round((W - w) / 2), y = H - 18 - h; // above the inventory bar
     panel(ctx, x, y, w, h);
     lines.forEach(function (l, i) {
       ITW.drawText(ctx, l, Math.round((W - ITW.textWidth(l)) / 2), y + 4 + i * 9, ITW.C.WHITE);
@@ -1521,6 +1712,7 @@
     ctx.fillRect(0, 0, W, H);
     var shake = S.shake > 0 ? (Math.floor(S.time * 30) % 2 ? 1 : -1) : 0;
     ctx.drawImage(mapCanvas, shake, MAP_Y);
+    drawPickedSources(ctx, S, shake);
     drawPlane(ctx, S);
     drawSmoke(ctx, S, 0, MAP_Y, 1);
     drawDen(ctx, S);
@@ -1591,7 +1783,7 @@
     if (Math.floor(S.time * 2) % 2 === 0) {
       ITW.drawText(ctx, prompt, (W - ITW.textWidth(prompt)) / 2, 157, C.WHITE, 1, { outline: C.OUTLINE });
     }
-    var help = 'ARROWS/WASD MOVE  SPACE GATHER/BUILD  J/Z SWIPE';
+    var help = 'ARROWS/WASD MOVE  SPACE USE  J/Z SWIPE  E EAT';
     ITW.drawText(ctx, help, (W - ITW.textWidth(help)) / 2, 170, C.LTGRAY, 1, { outline: C.OUTLINE });
   }
 
@@ -1664,6 +1856,6 @@
     rectSolid: rectSolid, catFeet: catFeet, bearFeet: bearFeet, bearBody: bearBody,
     catBody: catBody, enemyFeet: enemyFeet, enemyBody: enemyBody, DEN: DEN, ENTRIES: ENTRIES,
     tileAt: tileAt, KINDS: KINDS, WAKE_POS: WAKE_POS, CAT_START: CAT_START, MAX_ENEMIES: MAX_ENEMIES,
-    INTRO: INTRO, attackBox: attackBox
+    INTRO: INTRO, attackBox: attackBox, INV: INV, resKey: resKey, sourceKind: sourceKind
   };
 })();

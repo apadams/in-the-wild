@@ -578,6 +578,72 @@
     g.set(10, 7, C.LTGREEN); g.set(11, 7, C.LTGREEN); g.set(10, 6, C.LTGREEN);
     g.set(7, 6, C.LTGREEN); g.set(8, 6, C.LTGREEN);
     g.set(8, 12, C.LTGREEN); g.set(12, 11, C.LTGREEN);
+    // Phase 3: red berries to pick and eat
+    BUSH_BERRIES.forEach(function (p) {
+      g.rect(p[0], p[1], 2, 2, C.RED);
+      g.set(p[0], p[1], C.WHITE); // a little shine on each berry
+    });
+    g.outline(C.OUTLINE);
+    return g;
+  }
+  var BUSH_BERRIES = [[4, 10], [10, 8], [8, 11], [12, 11]];
+
+  // ---------------------------------------------------------------------------
+  // Phase 3: trees and bushes that have been picked. "Thin" after some pickings,
+  // "bare" when there is nothing left (they grow back later).
+  // ---------------------------------------------------------------------------
+  function treeThinGrid() {
+    var g = new Grid(16, 16);
+    g.rect(6, 10, 4, 6, C.BROWN);
+    g.rect(6, 10, 1, 6, C.DKBROWN);
+    g.line(8, 10, 3, 6, C.BROWN);
+    g.line(8, 10, 12, 5, C.BROWN);
+    g.ellipse(7.5, 6.5, 5.2, 4.2, C.DKGREEN);
+    g.ellipse(7, 5.8, 3.6, 2.8, C.GREEN);
+    g.set(5, 5, C.LTGREEN); g.set(6, 4, C.LTGREEN);
+    // gaps where sticks were snapped off
+    g.set(3, 7, -1); g.set(11, 8, -1); g.set(10, 3, -1); g.set(4, 4, -1);
+    g.set(3, 6, C.BROWN); g.set(12, 5, C.BROWN);
+    g.outline(C.OUTLINE);
+    return g;
+  }
+
+  function treeBareGrid() {
+    var g = new Grid(16, 16);
+    g.rect(6, 9, 4, 7, C.BROWN);
+    g.rect(6, 9, 1, 7, C.DKBROWN);
+    g.line(7, 9, 3, 4, C.BROWN);
+    g.line(8, 9, 12, 3, C.BROWN);
+    g.line(7, 8, 7, 2, C.BROWN);
+    g.line(4, 5, 2, 5, C.DKBROWN);
+    g.line(11, 4, 13, 5, C.DKBROWN);
+    g.line(7, 4, 9, 2, C.DKBROWN);
+    g.outline(C.OUTLINE);
+    return g;
+  }
+
+  function bushThinGrid() {
+    var g = new Grid(16, 16);
+    g.line(8, 15, 5, 9, C.BROWN);
+    g.line(8, 15, 11, 9, C.BROWN);
+    g.ellipse(8, 11.5, 5.4, 3.4, C.DKGREEN);
+    g.ellipse(8.5, 10.5, 3.2, 2.2, C.GREEN);
+    g.set(7, 10, C.LTGREEN); g.set(10, 10, C.LTGREEN);
+    g.set(4, 11, -1); g.set(12, 12, -1);
+    g.rect(9, 11, 2, 2, C.RED);
+    g.set(9, 11, C.WHITE);
+    g.outline(C.OUTLINE);
+    return g;
+  }
+
+  function bushBareGrid() {
+    var g = new Grid(16, 16);
+    g.line(8, 15, 4, 9, C.BROWN);
+    g.line(8, 15, 12, 9, C.BROWN);
+    g.line(8, 15, 8, 8, C.BROWN);
+    g.line(5, 11, 3, 10, C.DKBROWN);
+    g.line(11, 11, 13, 10, C.DKBROWN);
+    g.rect(6, 14, 5, 2, C.DKBROWN);
     g.outline(C.OUTLINE);
     return g;
   }
@@ -688,6 +754,18 @@
   ];
   var ARMOR_CRACK = [[5, 1], [4, 2], [5, 3], [4, 4], [3, 5]];
 
+  // Phase 3 inventory icon: a red berry with a leaf.
+  var BERRY_ICON = [
+    '.....00.',
+    '....0340',
+    '..00000.',
+    '.0edee0.',
+    '0edeeee0',
+    '0eeeeee0',
+    '.0eeee0.',
+    '..0000..'
+  ];
+
   // ---------------------------------------------------------------------------
   // 5x7 pixel font.
   // ---------------------------------------------------------------------------
@@ -780,6 +858,12 @@
     var armor = Grid.fromRows(ARMOR_ICON);
     art.armorIcon = armor.toCanvas();
     art.armorIconCracked = crackArmor(armor, ARMOR_CRACK).toCanvas();
+    // Phase 3
+    art.berry = Grid.fromRows(BERRY_ICON).toCanvas();
+    art.treeThin = treeThinGrid().toCanvas();
+    art.treeBare = treeBareGrid().toCanvas();
+    art.bushThin = bushThinGrid().toCanvas();
+    art.bushBare = bushBareGrid().toCanvas();
     ITW.art = art;
     return art;
   };

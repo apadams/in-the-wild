@@ -33,7 +33,8 @@
     ArrowUp: 'up', KeyW: 'up',
     ArrowDown: 'down', KeyS: 'down',
     Space: 'space',
-    KeyJ: 'attack', KeyZ: 'attack'
+    KeyJ: 'attack', KeyZ: 'attack',
+    KeyE: 'eat'
   };
   // Fallback for browsers that only report e.key
   var KEYMAP_BY_KEY = {
@@ -42,7 +43,8 @@
     ArrowUp: 'up', w: 'up', W: 'up',
     ArrowDown: 'down', s: 'down', S: 'down',
     ' ': 'space', Spacebar: 'space',
-    j: 'attack', J: 'attack', z: 'attack', Z: 'attack'
+    j: 'attack', J: 'attack', z: 'attack', Z: 'attack',
+    e: 'eat', E: 'eat'
   };
 
   var held = {};
