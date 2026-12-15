@@ -489,6 +489,72 @@
   }
 
   // ---------------------------------------------------------------------------
+  // The rabid rabbit (Phase 4, the son's idea): small, white with gray shading, long
+  // ears, a red eye and a little white foam at its mouth. Side view facing left.
+  // frame 0 = crouched between dashes, frame 1 = stretched out mid-dash.
+  // gore = a little red around the mouth (only drawn when gore is on).
+  // ---------------------------------------------------------------------------
+  function rabbitGrid(frame, gore) {
+    var g = new Grid(16, 15);
+    if (frame === 0) {
+      g.ellipse(9, 10, 4.6, 3.4, C.WHITE);
+      g.ellipse(9.5, 12, 3.5, 1.2, C.LTGRAY, function (x, y, cur) { return cur === C.WHITE; });
+      g.ellipse(13.6, 9.2, 1.5, 1.5, C.WHITE);           // fluffy tail
+      g.rect(5, 13, 3, 1, C.LTGRAY);                       // front paws
+      g.rect(10, 13, 4, 1, C.LTGRAY);                      // big back feet
+    } else {
+      g.ellipse(8.5, 9, 5.5, 2.6, C.WHITE);
+      g.ellipse(8.5, 10.6, 4.5, 1, C.LTGRAY, function (x, y, cur) { return cur === C.WHITE; });
+      g.ellipse(14, 7.6, 1.4, 1.4, C.WHITE);
+      g.rect(1, 11, 3, 1, C.LTGRAY);                       // front paws reaching
+      g.rect(12, 11, 4, 1, C.LTGRAY);                      // back feet kicking
+    }
+    var hy = frame === 0 ? 0 : -1;
+    // head
+    g.ellipse(4.2, 7 + hy, 2.8, 2.5, C.WHITE);
+    // long ears, cream inside
+    g.rect(4, 0 + hy + 1, 1, 4, C.WHITE);
+    g.rect(6, 1 + hy + 1, 1, 4, C.WHITE);
+    g.set(4, 2 + hy, C.CREAM);
+    g.set(6, 3 + hy, C.CREAM);
+    // red eye and gray nose
+    g.set(3, 6 + hy, C.RED);
+    g.set(1, 7 + hy, C.LTGRAY);
+    // a little foam at the mouth
+    g.set(1, 9 + hy, C.WHITE); g.set(2, 10 + hy, C.WHITE); g.set(0, 10 + hy, C.WHITE);
+    if (gore) { g.set(2, 8 + hy, C.RED); g.set(1, 8 + hy, C.RED); g.set(1, 10 + hy, C.RED); }
+    g.outline(C.OUTLINE);
+    return g;
+  }
+
+  function rabbitFrames() {
+    var white = function (c) { return c === C.OUTLINE ? C.OUTLINE : C.WHITE; };
+    var out = { left: [], right: [], leftFlash: [], rightFlash: [], goreLeft: [], goreRight: [] };
+    for (var f = 0; f < 2; f++) {
+      var g = rabbitGrid(f, false), m = g.mirrorX();
+      out.left.push(g.toCanvas());
+      out.right.push(m.toCanvas());
+      out.leftFlash.push(g.toCanvas(white));
+      out.rightFlash.push(m.toCanvas(white));
+      var r = rabbitGrid(f, true);
+      out.goreLeft.push(r.toCanvas());
+      out.goreRight.push(r.mirrorX().toCanvas());
+    }
+    return out;
+  }
+
+  // The faint counter's icon: a little dizzy star, like the ones that spin when the cat faints.
+  var DIZZY_ICON = [
+    '...0...',
+    '..0a0..',
+    '00aaa00',
+    '0aadaa0',
+    '.0aaa0.',
+    '0a0.0a0',
+    '00...00'
+  ];
+
+  // ---------------------------------------------------------------------------
   // The plane in one piece, flying (Phase 2 intro). Same top-down look as the
   // crashed plane, nose to the left. prop: 0/1 spinning, 2 stopped.
   // ---------------------------------------------------------------------------
@@ -864,6 +930,9 @@
     art.treeBare = treeBareGrid().toCanvas();
     art.bushThin = bushThinGrid().toCanvas();
     art.bushBare = bushBareGrid().toCanvas();
+    // Phase 4
+    art.rabbit = rabbitFrames();
+    art.dizzy = Grid.fromRows(DIZZY_ICON).toCanvas();
     ITW.art = art;
     return art;
   };

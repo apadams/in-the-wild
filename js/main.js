@@ -34,7 +34,8 @@
     ArrowDown: 'down', KeyS: 'down',
     Space: 'space',
     KeyJ: 'attack', KeyZ: 'attack',
-    KeyE: 'eat'
+    KeyE: 'eat',
+    KeyG: 'gore'
   };
   // Fallback for browsers that only report e.key
   var KEYMAP_BY_KEY = {
@@ -44,7 +45,8 @@
     ArrowDown: 'down', s: 'down', S: 'down',
     ' ': 'space', Spacebar: 'space',
     j: 'attack', J: 'attack', z: 'attack', Z: 'attack',
-    e: 'eat', E: 'eat'
+    e: 'eat', E: 'eat',
+    g: 'gore', G: 'gore'
   };
 
   var held = {};

@@ -19,14 +19,43 @@
   var CAT_SPEED = 64;
   var FIRST_BEAR_DELAY = 15;
 
+  // Phase 4: difficulty levels. Picked on the title screen with Up/Down (W/S).
+  // NORMAL is exactly the Phase 3 tuning. Every per-level number lives in this table.
+  //   spawnGap      at least this many seconds between two arrivals
+  //   bearReturn    a scared bear comes back after this many seconds
+  //   wolfReturn    the next wolf pair comes this long after the last pair has gone
+  //   rabbitReturn  the next rabid rabbit comes this long after the last one has gone
+  //   rabbitStage   rabid rabbits start showing up once this many den parts are built
+  //   speed         enemies walk/chase at this times their normal speed (running away is not changed)
+  //   hitInvuln     seconds the cat flashes and can't be hurt after a hit
+  //   maxEnemies    bears, wolves and rabbits together, never more on screen
+  var DIFFICULTY_ORDER = ['easy', 'normal', 'hard'];
+  var DIFFICULTY = {
+    easy:   { label: 'EASY',   color: 'LTGREEN', spawnGap: 11, bearReturn: [24, 34], wolfReturn: [32, 42],
+              rabbitReturn: [45, 60], rabbitStage: 2, speed: 0.8, hitInvuln: 2.2, maxEnemies: 4 },
+    normal: { label: 'NORMAL', color: 'CREAM',   spawnGap: 8,  bearReturn: [18, 26], wolfReturn: [24, 32],
+              rabbitReturn: [30, 40], rabbitStage: 1, speed: 1.0, hitInvuln: 1.5, maxEnemies: 4 },
+    hard:   { label: 'HARD',   color: 'ORANGE',  spawnGap: 6,  bearReturn: [14, 20], wolfReturn: [18, 24],
+              rabbitReturn: [16, 24], rabbitStage: 0, speed: 1.2, hitInvuln: 1.2, maxEnemies: 5 }
+  };
+  var DEFAULT_DIFFICULTY = 1;  // NORMAL
+
+  // Phase 4: rabid rabbits. They dash in short zig-zag bursts, then stop for a moment.
+  var RABBIT_DASH_SECS = 0.4;  // how long one dash lasts
+  var RABBIT_REST_SECS = 0.4;  // how long it stops between dashes (time to dodge)
+  var RABBIT_ZIG = 0.6;        // how far each dash turns off a straight line (radians, about 35 degrees)
+  var RABBIT_FIRST_EXTRA = 6;  // first rabbit comes this many seconds after its stage unlocks
+
+  // Phase 4: a little gore (switch it with G on the title screen). Only on enemies the
+  // cat's claws hit; the cat itself never shows any.
+  var GORE_SPLATS_HIT = 4;     // red splat pixels when a swipe hits
+  var GORE_SPLATS_DEFEAT = 8;  // red splat pixels when a swipe scares an enemy off
+  var GORE_SPLAT_SECS = 0.9;   // splat pixels fade out in this many seconds
+  var GORE_MARK_SECS = 4;      // the little red mark left on the ground fades in this many seconds
+
   // Phase 2: hearts, armor, more enemies
   var MAX_HEARTS = 3;
-  var HIT_INVULN = 1.5;       // seconds the cat flashes and can't be hurt after a hit
-  var MAX_ENEMIES = 4;        // bears and wolves together, never more on screen
-  var SPAWN_GAP = 8;          // at least this many seconds between two arrivals
-  var BEAR_RETURN = [18, 26]; // a scared bear comes back after this many seconds
   var SLOT_UNLOCK_DELAY = 8;  // a new bear (or the first wolves) arrive this long after unlocking
-  var WOLF_RETURN = [24, 32]; // next wolf pair, after the last pair has gone
   var WOLF_HOWL_SECS = 1.0;   // wolves howl this long before they chase
   var BEAR_SLOT_STAGE = [0, 2, 3]; // bear 1 from the start, bear 2 after the walls, bear 3 after the roof
   var WOLF_STAGE = 1;              // wolves after the base
@@ -43,14 +72,18 @@
   var REGROW_SECS = 60;        // ...and grows back to full this long after its last picking
 
   // Enemy kinds. The wolf is the bear's opposite: 1.5x as fast, scared off by 1 swipe,
-  // and it doesn't make the cat drop its stuff.
+  // and it doesn't make the cat drop its stuff. The rabid rabbit (Phase 4) dashes at
+  // more than twice a wolf's speed, in short bursts, and 1 swipe scares it off.
   var KINDS = {
-    bear: { chase: 30, enter: 45, flee: 110, hits: 3, kb: 170, drops: true,
+    bear: { label: 'BEAR', chase: 30, enter: 45, flee: 110, hits: 3, kb: 170, drops: true,
             feet: function (b) { return { x: b.x + 4, y: b.y + 12, w: 18, h: 8 }; },
             body: function (b) { return { x: b.x + 3, y: b.y + 4, w: 20, h: 15 }; } },
-    wolf: { chase: 45, enter: 75, flee: 140, hits: 1, kb: 200, drops: false,
+    wolf: { label: 'WOLF', chase: 45, enter: 75, flee: 140, hits: 1, kb: 200, drops: false,
             feet: function (b) { return { x: b.x + 3, y: b.y + 10, w: 16, h: 6 }; },
-            body: function (b) { return { x: b.x + 2, y: b.y + 2, w: 18, h: 13 }; } }
+            body: function (b) { return { x: b.x + 2, y: b.y + 2, w: 18, h: 13 }; } },
+    rabbit: { label: 'RABBIT', chase: 100, enter: 90, flee: 160, hits: 1, kb: 220, drops: false,
+            feet: function (b) { return { x: b.x + 3, y: b.y + 9, w: 10, h: 5 }; },
+            body: function (b) { return { x: b.x + 2, y: b.y + 3, w: 12, h: 11 }; } }
   };
 
   // Intro timeline (seconds)
@@ -99,8 +132,13 @@
   ITW.CONST = {
     T: T, COLS: COLS, ROWS: ROWS, MAP_Y: MAP_Y, W: W, H: H,
     NAMES: NAMES, STAGES: STAGES, MAP: MAP, MAX_ITEMS: MAX_ITEMS,
-    BERRY_HEAL: BERRY_HEAL, MAX_BERRIES: MAX_BERRIES, PICKINGS: PICKINGS, REGROW_SECS: REGROW_SECS
+    BERRY_HEAL: BERRY_HEAL, MAX_BERRIES: MAX_BERRIES, PICKINGS: PICKINGS, REGROW_SECS: REGROW_SECS,
+    DIFFICULTY: DIFFICULTY, DIFFICULTY_ORDER: DIFFICULTY_ORDER
   };
+
+  // The current difficulty's numbers.
+  function diff(S) { return DIFFICULTY[DIFFICULTY_ORDER[S.diffIdx]] || DIFFICULTY.normal; }
+  ITW.diff = diff;
 
   // ---------------------------------------------------------------------------
   // Map helpers and collision
@@ -172,10 +210,12 @@
     S.inDen = null;
     S.intro = null;
     S.shake = 0;
+    S.faintCount = 0;  // Phase 4: how many times the cat has fainted this game (saved)
+    S.gore = [];       // red splats and marks (only drawn when gore is on)
     initEnemies(S, FIRST_BEAR_DELAY);
     S.stats = {
-      touches: { bear: 0, wolf: 0 }, armorBlocks: 0, faints: 0, maxEnemies: 0, blockedSpawns: 0,
-      spawns: { bear: 0, wolfPairs: 0 }, berriesEaten: 0, regrown: 0
+      touches: { bear: 0, wolf: 0, rabbit: 0 }, armorBlocks: 0, faints: 0, maxEnemies: 0, blockedSpawns: 0,
+      spawns: { bear: 0, wolfPairs: 0, rabbit: 0 }, berriesEaten: 0, regrown: 0, splats: 0
     };
     S.particles = [];
     S.floaters = [];
@@ -190,8 +230,9 @@
   function initEnemies(S, firstDelay) {
     S.enemies = [];
     S.spawn = {
-      gap: 0, bearT: [firstDelay, null, null], wolfT: null,
-      blocked: 0, seenBear: !!(S.spawn && S.spawn.seenBear), seenWolf: !!(S.spawn && S.spawn.seenWolf)
+      gap: 0, bearT: [firstDelay, null, null], wolfT: null, rabbitT: null,
+      blocked: 0, seenBear: !!(S.spawn && S.spawn.seenBear), seenWolf: !!(S.spawn && S.spawn.seenWolf),
+      seenRabbit: !!(S.spawn && S.spawn.seenRabbit)
     };
     unlockSlots(S, firstDelay);
   }
@@ -203,10 +244,12 @@
       if (sp.bearT[i] === null && S.stage >= BEAR_SLOT_STAGE[i]) sp.bearT[i] = delay + i * 4;
     }
     if (sp.wolfT === null && S.stage >= WOLF_STAGE) sp.wolfT = delay;
+    if (sp.rabbitT === null && S.stage >= diff(S).rabbitStage) sp.rabbitT = delay + RABBIT_FIRST_EXTRA;
   }
 
   ITW.newState = function () {
-    var S = { mode: 'title', nameIdx: 0, time: 0, smoke: [], smokeT: 0, hasProgress: false, won: false };
+    var S = { mode: 'title', nameIdx: 0, diffIdx: DEFAULT_DIFFICULTY, goreOn: true,
+              time: 0, smoke: [], smokeT: 0, hasProgress: false, won: false };
     freshProgress(S);
     return S;
   };
@@ -215,14 +258,16 @@
 
   // ---------------------------------------------------------------------------
   // Saving: everything goes into localStorage under one key.
-  // Phase 3 uses "inthewild.save.v3" (adds berries and the picked trees and bushes).
-  // An older save ("inthewild.save.v2" from Phase 2, or "inthewild.save.v1" from
-  // Phase 1) is moved over the first time the game loads.
+  // Phase 4 uses "inthewild.save.v4" (adds the difficulty, the faint count and the gore
+  // setting). An older save ("inthewild.save.v3" from Phase 3, "inthewild.save.v2" from
+  // Phase 2, or "inthewild.save.v1" from Phase 1) is moved over the first time the game loads.
   // ---------------------------------------------------------------------------
-  var SAVE_KEY = 'inthewild.save.v3';
+  var SAVE_KEY = 'inthewild.save.v4';
+  var V3_SAVE_KEY = 'inthewild.save.v3';
   var V2_SAVE_KEY = 'inthewild.save.v2';
   var OLD_SAVE_KEY = 'inthewild.save.v1';
   ITW.SAVE_KEY = SAVE_KEY;
+  ITW.V3_SAVE_KEY = V3_SAVE_KEY;
   ITW.V2_SAVE_KEY = V2_SAVE_KEY;
   ITW.OLD_SAVE_KEY = OLD_SAVE_KEY;
 
@@ -238,8 +283,11 @@
   ITW.save = function (S) {
     var c = S.cat, fainted = !!S.faint;
     var data = {
-      version: 3,
+      version: 4,
       name: NAMES[S.nameIdx],
+      difficulty: DIFFICULTY_ORDER[S.diffIdx],
+      gore: !!S.goreOn,
+      faints: S.faintCount,
       started: S.hasProgress,
       won: S.won,
       stage: S.stage,
@@ -265,15 +313,20 @@
     return d && typeof d === 'object' ? d : null;
   }
 
-  // from: 1, 2 or 3 (which version of save this is)
+  // from: 1, 2, 3 or 4 (which version of save this is)
   function applySave(S, d, from) {
     var fromV1 = from === 1;
     var idx = NAMES.indexOf(d.name);
     S.nameIdx = idx >= 0 ? idx : 0;
+    // Phase 4: older saves start on NORMAL with gore on and 0 faints.
+    var di = from >= 4 ? DIFFICULTY_ORDER.indexOf(d.difficulty) : -1;
+    S.diffIdx = di >= 0 ? di : DEFAULT_DIFFICULTY;
+    S.goreOn = from >= 4 ? d.gore !== false : true;
     S.won = !!d.won;
     // Phase 1 ended the game at the win screen. Phase 2 lets you keep playing after it.
     S.hasProgress = fromV1 ? (!!d.started && !S.won) : !!d.started;
     if (!S.hasProgress) return;
+    S.faintCount = from >= 4 ? Math.max(0, Math.min(99999, d.faints | 0)) : 0;
     S.stage = Math.max(0, Math.min(STAGES.length, d.stage | 0));
     if (fromV1) S.stage = Math.min(STAGES.length - 1, S.stage);
     S.prog = {
@@ -316,11 +369,13 @@
 
   ITW.load = function (S) {
     var d = readKey(SAVE_KEY);
-    if (d) { applySave(S, d, 3); return true; }
-    // Move an older save over. Phase 2: same progress, empty berry pouch, every tree and
-    // bush full. Phase 1: the same, plus full hearts and armor in one piece.
-    var from = 2;
-    var old = readKey(V2_SAVE_KEY);
+    if (d) { applySave(S, d, 4); return true; }
+    // Move an older save over. Phase 3: same progress, on NORMAL, 0 faints. Phase 2: also
+    // an empty berry pouch and every tree and bush full. Phase 1: the same, plus full
+    // hearts and armor in one piece.
+    var from = 3;
+    var old = readKey(V3_SAVE_KEY);
+    if (!old) { from = 2; old = readKey(V2_SAVE_KEY); }
     if (!old) { from = 1; old = readKey(OLD_SAVE_KEY); }
     if (!old) return false;
     applySave(S, old, from);
@@ -329,6 +384,7 @@
     if (from === 1) S.migratedFromV1 = true;
     try {
       if (window.localStorage.getItem(SAVE_KEY)) {
+        window.localStorage.removeItem(V3_SAVE_KEY);
         window.localStorage.removeItem(V2_SAVE_KEY);
         window.localStorage.removeItem(OLD_SAVE_KEY);
       }
@@ -339,6 +395,7 @@
   ITW.clearSave = function () {
     try {
       window.localStorage.removeItem(SAVE_KEY);
+      window.localStorage.removeItem(V3_SAVE_KEY);
       window.localStorage.removeItem(V2_SAVE_KEY);
       window.localStorage.removeItem(OLD_SAVE_KEY);
     } catch (e) { /* storage off */ }
@@ -369,6 +426,18 @@
   // ---------------------------------------------------------------------------
   ITW.changeName = function (S, dir) {
     S.nameIdx = (S.nameIdx + dir + NAMES.length) % NAMES.length;
+    ITW.save(S);
+  };
+
+  // Up makes it harder, Down makes it easier. It stops at EASY and HARD.
+  ITW.changeDifficulty = function (S, dir) {
+    S.diffIdx = Math.max(0, Math.min(DIFFICULTY_ORDER.length - 1, S.diffIdx + dir));
+    ITW.save(S);
+  };
+
+  ITW.toggleGore = function (S) {
+    S.goreOn = !S.goreOn;
+    if (!S.goreOn) S.gore = [];
     ITW.save(S);
   };
 
@@ -744,8 +813,11 @@
     e.kby = v[1] * K.kb;
     var bb = enemyBody(e);
     burst(S, bb.x + bb.w / 2, bb.y + bb.h / 2, [ITW.C.WHITE, ITW.C.CREAM], 8, 60);
-    var name = e.kind === 'bear' ? 'BEAR' : 'WOLF';
-    if (e.hits >= K.hits) {
+    var name = K.label;
+    var defeated = e.hits >= K.hits;
+    splat(S, bb.x + bb.w / 2, bb.y + bb.h / 2, defeated ? GORE_SPLATS_DEFEAT : GORE_SPLATS_HIT);
+    if (defeated) {
+      groundMark(S, bb.x + bb.w / 2, bb.y + bb.h);
       e.state = 'flee';
       toast(S, 'THE ' + name + ' RAN AWAY!', 2.4);
       floater(S, 'SHOO!', bb.x, bb.y - 8, ITW.C.WHITE);
@@ -777,9 +849,9 @@
     var len = Math.sqrt(dx * dx + dy * dy) || 1;
     c.kbx = dx / len * 180;
     c.kby = dy / len * 180;
-    c.invuln = HIT_INVULN;
+    c.invuln = diff(S).hitInvuln;
     e.pause = 1.0;
-    var name = e.kind === 'bear' ? 'BEAR' : 'WOLF';
+    var name = K.label;
     S.stats.touches[e.kind]++;
 
     if (!S.armorCracked) {
@@ -816,6 +888,7 @@
     c.invuln = 0;
     c.moving = false;
     S.stats.faints++;
+    S.faintCount++;
     scareAll(S);
     toast(S, NAMES[S.nameIdx].toUpperCase() + ' FAINTED!', 2.4);
     ITW.save(S); // saved as it will wake up
@@ -841,7 +914,7 @@
     }
     if (F.t >= FAINT_LIE_SECS + FAINT_FADE_SECS) {
       S.faint = null;
-      c.invuln = HIT_INVULN;
+      c.invuln = diff(S).hitInvuln;
       S.spawn.gap = Math.max(S.spawn.gap, 6);
       toast(S, NAMES[S.nameIdx].toUpperCase() + ' WOKE UP BY THE PLANE. ALL HEARTS BACK!', 3);
       ITW.save(S);
@@ -908,6 +981,9 @@
     if (S.mode === 'title') {
       if (input.pressed.left) ITW.changeName(S, -1);
       if (input.pressed.right) ITW.changeName(S, 1);
+      if (input.pressed.up) ITW.changeDifficulty(S, 1);
+      if (input.pressed.down) ITW.changeDifficulty(S, -1);
+      if (input.pressed.gore) ITW.toggleGore(S);
       if (input.pressed.space) ITW.startFromTitle(S);
       return;
     }
@@ -1071,8 +1147,8 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Spawning: bears and wolves arrive one group at a time, at least SPAWN_GAP
-  // seconds apart, and never more than MAX_ENEMIES on screen. A spawn that
+  // Spawning: bears, wolves and rabbits arrive one group at a time, at least spawnGap
+  // seconds apart, and never more than maxEnemies on screen (see DIFFICULTY). A spawn that
   // would go over the limit waits.
   // ---------------------------------------------------------------------------
   function rand(range) { return range[0] + Math.random() * (range[1] - range[0]); }
@@ -1082,6 +1158,9 @@
   }
   function wolvesActive(S) {
     return S.enemies.some(function (e) { return e.kind === 'wolf'; });
+  }
+  function rabbitActive(S) {
+    return S.enemies.some(function (e) { return e.kind === 'rabbit'; });
   }
 
   // Pick an entry, usually the one farther from the cat so there is time to react.
@@ -1100,7 +1179,7 @@
       kind: kind, state: 'enter', x: spot.spawn.x, y: spot.spawn.y, inside: spot.inside,
       face: 'left', hits: 0, flash: 0, invuln: 0, pause: 0, kbx: 0, kby: 0,
       walkT: Math.random(), howlT: 0, stuckT: 0, lastX: 0, lastY: 0, wanderT: 0, wdx: 0, wdy: 0,
-      entry: entry, slot: -1
+      entry: entry, slot: -1, dash: false, hopT: 0.3, zig: 1, hdx: 0, hdy: 0
     };
     e.face = spot.inside.x < spot.spawn.x ? 'left' : 'right';
     return e;
@@ -1126,6 +1205,15 @@
     else toast(S, 'WOLVES ARE HOWLING!', 2.2);
   }
 
+  function spawnRabbit(S) {
+    var entry = pickEntry(S);
+    S.enemies.push(makeEnemy('rabbit', entry, entry));
+    S.spawn.rabbitT = 0;
+    S.stats.spawns.rabbit++;
+    if (!S.spawn.seenRabbit) { S.spawn.seenRabbit = true; toast(S, 'A RABID RABBIT! IT ZIGZAGS FAST. 1 SWIPE SCARES IT.', 3); }
+    else toast(S, 'THE RABID RABBIT IS BACK!', 2.2);
+  }
+
   function updateSpawner(S, dt) {
     var sp = S.spawn;
     if (S.faint || S.inDen || S.cat.hidden) return; // nobody comes while the cat is safe
@@ -1135,6 +1223,7 @@
       if (sp.bearT[i] !== null && !slotActive(S, i)) sp.bearT[i] -= dt;
     }
     if (sp.wolfT !== null && !wolvesActive(S)) sp.wolfT -= dt;
+    if (sp.rabbitT !== null && !rabbitActive(S)) sp.rabbitT -= dt;
     if (sp.gap > 0) return;
 
     // Who is ready to come in? Whoever has waited longest goes first.
@@ -1143,14 +1232,17 @@
       if (sp.bearT[i] !== null && !slotActive(S, i) && sp.bearT[i] <= 0) ready.push({ kind: 'bear', slot: i, t: sp.bearT[i], n: 1 });
     }
     if (sp.wolfT !== null && !wolvesActive(S) && sp.wolfT <= 0) ready.push({ kind: 'wolf', t: sp.wolfT, n: 2 });
+    if (sp.rabbitT !== null && !rabbitActive(S) && sp.rabbitT <= 0) ready.push({ kind: 'rabbit', t: sp.rabbitT, n: 1 });
     if (!ready.length) return;
     ready.sort(function (a, b) { return a.t - b.t; });
-    var room = MAX_ENEMIES - S.enemies.length;
+    var room = diff(S).maxEnemies - S.enemies.length;
     for (i = 0; i < ready.length; i++) {
       var r = ready[i];
-      if (r.n > room) { sp.blocked++; S.stats.blockedSpawns++; continue; } // would go over 4: wait
-      if (r.kind === 'bear') spawnBear(S, r.slot); else spawnWolves(S);
-      sp.gap = SPAWN_GAP;
+      if (r.n > room) { sp.blocked++; S.stats.blockedSpawns++; continue; } // would go over the cap: wait
+      if (r.kind === 'bear') spawnBear(S, r.slot);
+      else if (r.kind === 'wolf') spawnWolves(S);
+      else spawnRabbit(S);
+      sp.gap = diff(S).spawnGap;
       return;
     }
   }
@@ -1165,18 +1257,19 @@
     // Gone off screen: remove, and start the timer for the next visit.
     S.enemies = S.enemies.filter(function (e) {
       if (!e.gone) return true;
-      if (e.kind === 'bear') S.spawn.bearT[e.slot] = rand(BEAR_RETURN);
+      if (e.kind === 'bear') S.spawn.bearT[e.slot] = rand(diff(S).bearReturn);
+      if (e.kind === 'rabbit') S.spawn.rabbitT = rand(diff(S).rabbitReturn);
       return false;
     });
     if (!wolvesActive(S) && S.spawn.wolfT !== null && S.spawn.wolfT <= 0 && S.spawn.wolvesWereOut) {
-      S.spawn.wolfT = rand(WOLF_RETURN);
+      S.spawn.wolfT = rand(diff(S).wolfReturn);
     }
     S.spawn.wolvesWereOut = wolvesActive(S);
     separateEnemies(S);
   }
 
   function updateEnemy(S, e, dt, safe) {
-    var c = S.cat, K = KINDS[e.kind];
+    var c = S.cat, K = KINDS[e.kind], spd = diff(S).speed;
     e.flash = Math.max(0, e.flash - dt);
     e.invuln = Math.max(0, e.invuln - dt);
     e.pause = Math.max(0, e.pause - dt);
@@ -1184,7 +1277,7 @@
 
     if (e.state === 'enter') {
       applyKnockback(e, dt, false);
-      if (stepToward(e, e.inside, K.enter * dt)) {
+      if (stepToward(e, e.inside, K.enter * spd * dt)) {
         if (e.kind === 'wolf') {
           e.state = 'howl';
           e.howlT = WOLF_HOWL_SECS;
@@ -1215,7 +1308,8 @@
 
     // chase
     applyKnockback(e, dt, true);
-    if (e.pause > 0) return;
+    if (e.pause > 0) { e.dash = false; return; }
+    if (e.kind === 'rabbit') { updateRabbitChase(S, e, dt, K.chase * spd); return; }
     var ef = enemyFeet(e);
     var cf = catFeet(c);
     var dx = (cf.x + cf.w / 2) - (ef.x + ef.w / 2);
@@ -1227,7 +1321,7 @@
     var len = Math.sqrt(dx * dx + dy * dy);
     var feet = KINDS[e.kind].feet;
     if (len > 1) {
-      var sp = K.chase * dt / len;
+      var sp = K.chase * spd * dt / len;
       moveAxis(e, feet, 'x', dx * sp);
       moveAxis(e, feet, 'y', dy * sp);
       if (Math.abs(dx) > 0.5) e.face = dx < 0 ? 'left' : 'right';
@@ -1248,6 +1342,38 @@
       e.stuckT = 0;
       e.lastX = e.x; e.lastY = e.y;
     }
+  }
+
+  // The rabid rabbit: a short dash toward the cat, turned a little to one side, then a
+  // short stop, then a dash turned to the other side. The direction is fixed for the
+  // whole dash, so the cat can step out of the way.
+  function updateRabbitChase(S, e, dt, speed) {
+    e.hopT -= dt;
+    if (e.hopT <= 0) {
+      if (e.dash) {
+        e.dash = false;
+        e.hopT = RABBIT_REST_SECS;
+      } else {
+        var ef = enemyFeet(e), cf = catFeet(S.cat);
+        var dx = (cf.x + cf.w / 2) - (ef.x + ef.w / 2);
+        var dy = (cf.y + cf.h / 2) - (ef.y + ef.h / 2);
+        var a = Math.atan2(dy, dx);
+        e.zig = -e.zig;
+        // stuck last time: turn further so it gets around the tree
+        a += e.zig * (e.stuckT > 0 ? RABBIT_ZIG * 2.2 : RABBIT_ZIG);
+        e.hdx = Math.cos(a); e.hdy = Math.sin(a);
+        e.dash = true;
+        e.stuckT = 0;
+        e.hopT = RABBIT_DASH_SECS;
+        if (Math.abs(e.hdx) > 0.1) e.face = e.hdx < 0 ? 'left' : 'right';
+      }
+    }
+    if (!e.dash) return;
+    var feet = KINDS.rabbit.feet;
+    var bx = moveAxis(e, feet, 'x', e.hdx * speed * dt);
+    var by = moveAxis(e, feet, 'y', e.hdy * speed * dt);
+    e.walkT += dt;
+    if (bx && by) { e.stuckT = 1; e.dash = false; e.hopT = RABBIT_REST_SECS * 0.5; }
   }
 
   // Enemies push each other apart a little so two never stack into one.
@@ -1305,7 +1431,53 @@
     return best;
   }
 
+  // ---------------------------------------------------------------------------
+  // A little gore (Phase 4): red pixel splats where the claws hit an enemy, and a small
+  // red mark on the ground where one is scared off. Nothing at all when gore is off.
+  // ---------------------------------------------------------------------------
+  function splat(S, x, y, n) {
+    if (!S.goreOn) return;
+    for (var i = 0; i < n; i++) {
+      var a = Math.random() * Math.PI * 2, v = 25 + Math.random() * 45;
+      S.gore.push({ x: x, y: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 25, g: 160,
+                    t: 0, life: GORE_SPLAT_SECS * (0.7 + Math.random() * 0.3), size: Math.random() < 0.4 ? 2 : 1 });
+    }
+    S.stats.splats += n;
+  }
+
+  function groundMark(S, x, y) {
+    if (!S.goreOn) return;
+    var dots = [];
+    for (var i = 0; i < 5; i++) dots.push([Math.round((Math.random() - 0.5) * 7), Math.round((Math.random() - 0.5) * 3)]);
+    S.gore.push({ mark: true, x: Math.round(x), y: Math.round(y), dots: dots, t: 0, life: GORE_MARK_SECS });
+  }
+
+  function updateGore(S, dt) {
+    if (!S.gore.length) return;
+    S.gore = S.gore.filter(function (p) {
+      p.t += dt;
+      if (!p.mark) { p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; }
+      return p.t < p.life;
+    });
+  }
+
+  function drawGore(ctx, S, marks) {
+    if (!S.goreOn || !S.gore.length) return;
+    ctx.fillStyle = col(ITW.C.RED);
+    S.gore.forEach(function (p) {
+      if (!!p.mark !== marks) return;
+      ctx.globalAlpha = Math.max(0, 1 - p.t / p.life);
+      if (p.mark) {
+        p.dots.forEach(function (d) { ctx.fillRect(p.x + d[0], p.y + d[1] + MAP_Y, 1, 1); });
+      } else {
+        ctx.fillRect(Math.round(p.x), Math.round(p.y + MAP_Y), p.size, p.size);
+      }
+    });
+    ctx.globalAlpha = 1;
+  }
+
   function updateEffects(S, dt) {
+    updateGore(S, dt);
     if (S.toast.t > 0) S.toast.t -= dt;
     S.floaters = S.floaters.filter(function (f) { f.t += dt; f.y -= 14 * dt; return f.t < f.life; });
     S.particles = S.particles.filter(function (p) {
@@ -1498,11 +1670,12 @@
 
   function drawEnemy(ctx, e, S) {
     var art = ITW.art[e.kind];
-    var f = Math.floor(e.walkT * (e.kind === 'wolf' ? 9 : 6)) % 2;
+    var f = e.kind === 'rabbit' ? (e.dash ? 1 : 0) : Math.floor(e.walkT * (e.kind === 'wolf' ? 9 : 6)) % 2;
     var flash = e.flash > 0 && Math.floor(e.flash * 20) % 2 === 0;
     var set = flash ? (e.face === 'left' ? art.leftFlash : art.rightFlash)
                     : (e.face === 'left' ? art.left : art.right);
     var img = set[f];
+    if (e.kind === 'rabbit' && S.goreOn && !flash) img = (e.face === 'left' ? art.goreLeft : art.goreRight)[f];
     if (e.state === 'howl' && !flash) img = e.face === 'left' ? art.howlLeft : art.howlRight;
     var feet = enemyFeet(e);
     ctx.fillStyle = 'rgba(11,13,20,0.35)';
@@ -1583,9 +1756,15 @@
   function drawHUD(ctx, S) {
     var C = ITW.C;
     // Left: the cat's name, and under it the hearts and the armor.
-    panel(ctx, 2, 2, ITW.textWidth(NAMES[S.nameIdx]) + 8, 14);
+    var nw = ITW.textWidth(NAMES[S.nameIdx]) + 8;
+    panel(ctx, 2, 2, nw, 14);
     ITW.drawText(ctx, NAMES[S.nameIdx], 6, 5, C.CREAM);
+    // Phase 4: the difficulty, next to the name
+    var D = diff(S);
+    panel(ctx, 4 + nw, 2, ITW.textWidth(D.label) + 8, 14);
+    ITW.drawText(ctx, D.label, 8 + nw, 5, C[D.color]);
     drawHearts(ctx, S);
+    drawFaints(ctx, S);
     // Bottom: the inventory bar.
     drawInventory(ctx, S);
     // Right: what the den needs next.
@@ -1670,6 +1849,17 @@
     drawSprite(ctx, S.armorCracked ? art.armorIconCracked : art.armorIcon, 34, 19);
   }
 
+  // Phase 4 faint counter: a little dizzy star and how many times the cat has fainted.
+  var FAINTS_HUD = { x: 48, y: 17 };
+  ITW.FAINTS_HUD = FAINTS_HUD;
+  function drawFaints(ctx, S) {
+    var t = String(S.faintCount);
+    var w = 13 + ITW.textWidth(t) + 4;
+    panel(ctx, FAINTS_HUD.x, FAINTS_HUD.y, w, 12);
+    drawSprite(ctx, ITW.art.dizzy, FAINTS_HUD.x + 3, FAINTS_HUD.y + 2);
+    ITW.drawText(ctx, t, FAINTS_HUD.x + 13, FAINTS_HUD.y + 3, S.faintCount ? ITW.C.WHITE : ITW.C.LTGRAY);
+  }
+
   function drawToast(ctx, S) {
     if (S.toast.t <= 0 || !S.toast.text) return;
     var lines = wrapText(S.toast.text, 48);
@@ -1716,6 +1906,7 @@
     drawPlane(ctx, S);
     drawSmoke(ctx, S, 0, MAP_Y, 1);
     drawDen(ctx, S);
+    drawGore(ctx, S, true);
     if (S.mode === 'play' && !S.faint && !S.inDen) drawTargetMarker(ctx, S);
     // draw the lower one last so it looks in front
     var things = [
@@ -1727,6 +1918,7 @@
     things.sort(function (a, b) { return a.y - b.y; });
     things.forEach(function (t) { t.draw(); });
     drawSlash(ctx, S.cat);
+    drawGore(ctx, S, false);
     drawEffects(ctx, S);
     if (S.mode === 'intro') drawFlyingPlane(ctx, S);
     // fainting: fade to dark, then back in by the plane
@@ -1765,17 +1957,28 @@
     drawSmoke(ctx, S, 162 - PLANE_POS.x * 2, 40 - PLANE_POS.y * 2, 2);
     drawSprite(ctx, art.cat.down[0], 66, 62 + bob, 3);
 
-    // Name picker
+    // Name picker (Left/Right)
     var label = 'CHOOSE YOUR NAME';
-    ITW.drawText(ctx, label, (W - ITW.textWidth(label)) / 2, 126, C.LTGRAY, 1, { outline: C.OUTLINE });
+    ITW.drawText(ctx, label, (W - ITW.textWidth(label)) / 2, 113, C.LTGRAY, 1, { outline: C.OUTLINE });
     var name = NAMES[S.nameIdx];
     var nw = ITW.textWidth(name, 2);
     var nx = Math.round((W - nw) / 2);
-    ITW.drawText(ctx, name, nx, 137, C.CREAM, 2, { outline: C.OUTLINE });
+    ITW.drawText(ctx, name, nx, 123, C.CREAM, 2, { outline: C.OUTLINE });
     var arrowOn = Math.floor(S.time * 3) % 2 === 0;
     var arrowC = arrowOn ? C.WHITE : C.LTGRAY;
-    ITW.drawText(ctx, '<', nx - 20, 137, arrowC, 2, { outline: C.OUTLINE });
-    ITW.drawText(ctx, '>', nx + nw + 10, 137, arrowC, 2, { outline: C.OUTLINE });
+    ITW.drawText(ctx, '<', nx - 20, 123, arrowC, 2, { outline: C.OUTLINE });
+    ITW.drawText(ctx, '>', nx + nw + 10, 123, arrowC, 2, { outline: C.OUTLINE });
+
+    // Phase 4: difficulty (Up/Down) and gore (G), on one line under the name
+    var D = diff(S);
+    var parts = [['LEVEL: ', C.LTGRAY], [D.label, C[D.color]], [' (UP/DOWN)   ', C.LTGRAY],
+                 ['GORE: ', C.LTGRAY], [S.goreOn ? 'ON' : 'OFF', S.goreOn ? C.RED : C.LTGRAY], [' (G)', C.LTGRAY]];
+    var full = parts.map(function (p) { return p[0]; }).join('');
+    var lx = Math.round((W - ITW.textWidth(full)) / 2);
+    parts.forEach(function (p) {
+      ITW.drawText(ctx, p[0], lx, 144, p[1], 1, { outline: C.OUTLINE });
+      lx += p[0].length * 6;
+    });
 
     // Start prompt
     var prompt = S.hasProgress ? 'PRESS SPACE TO CONTINUE'
@@ -1824,7 +2027,7 @@
     }
     // "[NAME] survived In the Wild!" split over two big lines
     var lines = [(NAMES[S.nameIdx] + ' survived').toUpperCase(), 'IN THE WILD!'];
-    var boxH = lines.length * 18 + 54;
+    var boxH = lines.length * 18 + 64;
     var y0 = Math.round((H - boxH) / 2);
     panel(ctx, 20, y0, W - 40, boxH);
     drawSprite(ctx, ITW.art.den[4], W / 2 - 4, y0 + 4);
@@ -1835,6 +2038,15 @@
       ITW.drawText(ctx, l, (W - lw) / 2, y0 + 46 + j * 18, j === lines.length - 1 ? C.ORANGE : C.CREAM, 2,
         { outline: C.OUTLINE });
     });
+    // Phase 4: the level and how many times the cat fainted on the way
+    var D = diff(S);
+    var st = 'LEVEL: ' + D.label + '    FAINTS: ' + S.faintCount;
+    var sx = Math.round((W - ITW.textWidth(st) - 10) / 2);
+    ITW.drawText(ctx, 'LEVEL: ', sx, y0 + boxH - 13, C.LTGRAY);
+    ITW.drawText(ctx, D.label, sx + 42, y0 + boxH - 13, C[D.color]);
+    var fx = sx + (('LEVEL: ' + D.label + '    ').length) * 6;
+    drawSprite(ctx, ITW.art.dizzy, fx, y0 + boxH - 14);
+    ITW.drawText(ctx, 'FAINTS: ' + S.faintCount, fx + 10, y0 + boxH - 13, C.WHITE);
     if (S.winT > 0.8 && Math.floor(S.time * 2) % 2 === 0) {
       var p = 'SPACE: KEEP PLAYING   J: NEW GAME';
       ITW.drawText(ctx, p, (W - ITW.textWidth(p)) / 2, y0 + boxH + 6, C.WHITE, 1, { outline: C.OUTLINE });
@@ -1855,7 +2067,8 @@
   ITW._internal = {
     rectSolid: rectSolid, catFeet: catFeet, bearFeet: bearFeet, bearBody: bearBody,
     catBody: catBody, enemyFeet: enemyFeet, enemyBody: enemyBody, DEN: DEN, ENTRIES: ENTRIES,
-    tileAt: tileAt, KINDS: KINDS, WAKE_POS: WAKE_POS, CAT_START: CAT_START, MAX_ENEMIES: MAX_ENEMIES,
+    tileAt: tileAt, KINDS: KINDS, WAKE_POS: WAKE_POS, CAT_START: CAT_START, MAX_ENEMIES: DIFFICULTY.normal.maxEnemies,
+    DIFFICULTY: DIFFICULTY, FAINTS_HUD: FAINTS_HUD,
     INTRO: INTRO, attackBox: attackBox, INV: INV, resKey: resKey, sourceKind: sourceKind
   };
 })();
