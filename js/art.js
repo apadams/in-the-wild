@@ -270,17 +270,50 @@
      '..0000.....0000.']
   ];
 
+  // Cracked armor (Phase 2): the iron goes darker, loses its shine, and gets a crack line.
+  // Crack pixels are [x, y] on the 16x16 cat before mirroring.
+  var CRACK_FRONT = [[10, 2], [9, 3], [10, 4], [9, 10], [8, 11], [9, 12], [10, 12]];
+  var CRACK_SIDE = [[5, 2], [4, 3], [5, 4], [8, 9], [7, 10], [8, 11], [9, 12]];
+
+  function crackArmor(g, cracks) {
+    var out = g.copy();
+    for (var i = 0; i < out.px.length; i++) {
+      if (out.px[i] === C.IRON) out.px[i] = C.NAVY;
+      else if (out.px[i] === C.LTGRAY) out.px[i] = C.IRON;
+    }
+    cracks.forEach(function (p) { out.set(p[0], p[1], C.LTGRAY); });
+    return out;
+  }
+
+  // Closed eye for the fainted cat: the side view with its eye shut.
+  function sideGrid(f, closedEye) {
+    var rows = CAT_LEFT.slice();
+    if (closedEye) rows[7] = '0998880......090';
+    return Grid.fromRows(rows.concat(SIDE_LEGS[f]));
+  }
+
   function catFrames() {
     var out = { down: [], up: [], left: [], right: [] };
+    var cracked = { down: [], up: [], left: [], right: [] };
     for (var f = 0; f < 2; f++) {
       var down = Grid.fromRows(CAT_DOWN.concat(FRONT_LEGS[f]));
       var up = Grid.fromRows(CAT_UP.concat(FRONT_LEGS[f]));
-      var left = Grid.fromRows(CAT_LEFT.concat(SIDE_LEGS[f]));
+      var left = sideGrid(f, false);
       out.down.push(down.toCanvas());
       out.up.push(up.toCanvas());
       out.left.push(left.toCanvas());
       out.right.push(left.mirrorX().toCanvas());
+      cracked.down.push(crackArmor(down, CRACK_FRONT).toCanvas());
+      cracked.up.push(crackArmor(up, CRACK_FRONT).toCanvas());
+      var cl = crackArmor(left, CRACK_SIDE);
+      cracked.left.push(cl.toCanvas());
+      cracked.right.push(cl.mirrorX().toCanvas());
     }
+    out.cracked = cracked;
+    // Fainted: lying on its side (the side view turned a quarter), eyes shut.
+    var lying = sideGrid(0, true);
+    out.lying = lying.rotateCW().toCanvas();
+    out.lyingCracked = crackArmor(lying, CRACK_SIDE).rotateCW().toCanvas();
     return out;
   }
 
@@ -394,6 +427,98 @@
     g.set(60, 21, C.OUTLINE);
     g.outline(C.OUTLINE);
     return g;
+  }
+
+  // ---------------------------------------------------------------------------
+  // The wolf (Phase 2): smaller than the bear, gray fur, pointy ears, bushy tail.
+  // Side view facing left. howl = head tipped up with its mouth open.
+  // ---------------------------------------------------------------------------
+  function wolfGrid(frame, howl) {
+    var g = new Grid(22, 16);
+    var step = frame === 0 ? 1 : -1;
+    // legs
+    g.rect(6 + step, 10, 2, 5, C.IRON);
+    g.rect(9 - step, 10, 2, 4, C.IRON);
+    g.rect(14 + step, 10, 2, 5, C.IRON);
+    g.rect(17 - step, 10, 2, 4, C.IRON);
+    // body: light gray with a darker back and a white belly
+    g.ellipse(12, 8, 7, 3.4, C.LTGRAY);
+    g.ellipse(12.5, 5.6, 6, 1.6, C.IRON, function (x, y, cur) { return cur === C.LTGRAY && y <= 6; });
+    g.ellipse(11.5, 10.5, 5, 1.4, C.WHITE, function (x, y, cur) { return cur === C.LTGRAY; });
+    // bushy tail, held up, with a white tip
+    g.ellipse(19.5, 5, 2.2, 3.2, C.LTGRAY);
+    g.ellipse(19.8, 3.4, 1.4, 1.6, C.IRON, function (x, y, cur) { return cur === C.LTGRAY && y >= 3; });
+    g.set(20, 1, C.WHITE); g.set(19, 2, C.WHITE); g.set(20, 2, C.WHITE);
+    var hy = howl ? -2 : 0;
+    // head
+    g.ellipse(5, 6 + hy, 3.4, 3, C.LTGRAY);
+    // pointy ears
+    g.set(4, 2 + hy, C.IRON); g.set(4, 1 + hy, C.IRON); g.set(5, 2 + hy, C.IRON);
+    g.set(7, 2 + hy, C.IRON); g.set(7, 1 + hy, C.IRON); g.set(6, 2 + hy, C.IRON);
+    if (howl) {
+      // snout pointing up at the sky, mouth open
+      g.rect(1, 1, 2, 3, C.LTGRAY);
+      g.set(1, 0, C.OUTLINE);
+      g.set(1, 4, C.OUTLINE);
+      g.set(3, 3, C.OUTLINE);
+    } else {
+      g.rect(0, 7, 3, 2, C.LTGRAY);
+      g.set(0, 7, C.OUTLINE);
+      g.set(2, 9, C.WHITE);
+      g.set(4, 5, C.OUTLINE);
+    }
+    g.outline(C.OUTLINE);
+    return g;
+  }
+
+  function wolfFrames() {
+    var white = function (c) { return c === C.OUTLINE ? C.OUTLINE : C.WHITE; };
+    var out = { left: [], right: [], leftFlash: [], rightFlash: [], howlLeft: null, howlRight: null };
+    for (var f = 0; f < 2; f++) {
+      var g = wolfGrid(f, false);
+      var m = g.mirrorX();
+      out.left.push(g.toCanvas());
+      out.right.push(m.toCanvas());
+      out.leftFlash.push(g.toCanvas(white));
+      out.rightFlash.push(m.toCanvas(white));
+    }
+    var h = wolfGrid(0, true);
+    out.howlLeft = h.toCanvas();
+    out.howlRight = h.mirrorX().toCanvas();
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------
+  // The plane in one piece, flying (Phase 2 intro). Same top-down look as the
+  // crashed plane, nose to the left. prop: 0/1 spinning, 2 stopped.
+  // ---------------------------------------------------------------------------
+  function flyingPlaneGrid(prop) {
+    var g = new Grid(66, 42);
+    g.rect(6, 10, 6, 22, C.LTGRAY);
+    g.rect(6, 10, 6, 3, C.RED);
+    g.rect(6, 29, 6, 3, C.RED);
+    g.ellipse(31, 21, 26, 5.6, C.WHITE);
+    g.ellipse(31, 23.5, 25, 3, C.LTGRAY, function (x, y, cur) { return cur === C.WHITE && y >= 23; });
+    g.ellipse(31, 21, 26, 5.6, C.RED, function (x, y, cur) { return y === 20 && cur === C.WHITE; });
+    g.rect(30, 3, 11, 15, C.WHITE);
+    g.rect(30, 3, 11, 3, C.RED);
+    g.rect(30, 14, 11, 2, C.LTGRAY);
+    g.rect(30, 25, 11, 15, C.WHITE);
+    g.rect(30, 37, 11, 3, C.RED);
+    g.rect(30, 26, 11, 1, C.LTGRAY);
+    g.ellipse(48, 21, 3.5, 2.5, C.BLUE);
+    g.set(47, 20, C.WHITE);
+    g.ellipse(57, 21, 2.5, 3, C.IRON);
+    if (prop === 0) {
+      g.line(61, 12, 61, 30, C.LTGRAY);
+    } else if (prop === 1) {
+      g.line(61, 14, 61, 16, C.LTGRAY); g.line(61, 26, 61, 28, C.LTGRAY);
+      g.line(62, 18, 62, 24, C.IRON);
+    } else {
+      g.line(60, 15, 62, 27, C.IRON);
+    }
+    g.outline(C.OUTLINE);
+    return g.mirrorX();
   }
 
   // ---------------------------------------------------------------------------
@@ -542,6 +667,27 @@
     '........'
   ];
 
+  // Phase 2 HUD icons: hearts and the armor plate.
+  var HEART_ICON = [
+    '.00.00.',
+    '0de0ee0',
+    '0eeeee0',
+    '0eeeee0',
+    '.0eee0.',
+    '..0e0..',
+    '...0...'
+  ];
+  var ARMOR_ICON = [
+    '.00..00.',
+    '0bb00bb0',
+    '0bcbbbb0',
+    '0bcbbbb0',
+    '0bbbbbb0',
+    '.0bbbb0.',
+    '..0000..'
+  ];
+  var ARMOR_CRACK = [[5, 1], [4, 2], [5, 3], [4, 4], [3, 5]];
+
   // ---------------------------------------------------------------------------
   // 5x7 pixel font.
   // ---------------------------------------------------------------------------
@@ -618,6 +764,22 @@
     for (var s = 0; s <= 4; s++) art.den.push(denGrid(s).toCanvas());
     art.stick = Grid.fromRows(STICK_ICON).toCanvas();
     art.moss = Grid.fromRows(MOSS_ICON).toCanvas();
+    // Phase 2
+    art.wolf = wolfFrames();
+    var shadow = function () { return C.OUTLINE; };
+    art.flyingPlane = [];
+    art.flyingPlaneShadow = [];
+    for (var p = 0; p < 3; p++) {
+      var fp = flyingPlaneGrid(p);
+      art.flyingPlane.push(fp.toCanvas());
+      art.flyingPlaneShadow.push(fp.toCanvas(shadow));
+    }
+    var heart = Grid.fromRows(HEART_ICON);
+    art.heart = heart.toCanvas();
+    art.heartEmpty = heart.toCanvas(function (c) { return c === C.OUTLINE ? C.OUTLINE : C.NAVY; });
+    var armor = Grid.fromRows(ARMOR_ICON);
+    art.armorIcon = armor.toCanvas();
+    art.armorIconCracked = crackArmor(armor, ARMOR_CRACK).toCanvas();
     ITW.art = art;
     return art;
   };

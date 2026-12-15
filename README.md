@@ -2,8 +2,8 @@
 
 A one-screen, top-down, 8-bit-style survival game about a warrior cat.
 
-Your cat survived a plane crash in the forest. Gather sticks and moss, build a den before the bear
-gets in your way, and stay safe inside it to win.
+Your cat survived a plane crash in the forest. Gather sticks and moss, build a den while bears and
+wolves get in your way, and stay safe inside it to win.
 
 ## How to run it
 
@@ -26,13 +26,20 @@ The picture scales up in whole steps so the pixels stay sharp: 3x in a normal br
 | J or Z | Claw swipe |
 | Left / Right on the title screen | Pick your cat's name |
 | Space on the title screen | Start (or continue a saved game) |
+| Space during the crash intro | Skip the intro |
+| Space on the win screen | Keep playing in the forest |
+| J or Z on the win screen | Back to the title for a new game |
+| Space at the finished den | Go inside and rest |
+| Any arrow key (or Space) while resting | Walk back out of the den |
 
 ## How to play
 
 1. On the title screen, pick a name: **Meowskers**, **Whipskers**, or **Cutie Pants**. Press Space.
-2. Walk up to a **tree** and press Space to pick up a **stick**. Walk up to a **bush** and press Space
+2. Watch the plane fly over, sputter, and land in the clearing with a big puff of smoke. Your cat
+   climbs out. (Press Space to skip this. It only plays when you start a new game.)
+3. Walk up to a **tree** and press Space to pick up a **stick**. Walk up to a **bush** and press Space
    to pick up **moss**. Your cat can carry 3 things at a time (the boxes at the top left).
-3. Walk to the **den site** (the dirt circle) and press Space to add what you carry. The top right
+4. Walk to the **den site** (the dirt circle) and press Space to add what you carry. The top right
    shows what the next part needs. Build all four parts in order:
 
    | Part | Needs |
@@ -42,21 +49,53 @@ The picture scales up in whole steps so the pixels stay sharp: 3x in a normal br
    | Roof | 1 stick, 2 moss |
    | Entrance | 2 sticks, 1 moss |
 
-4. Every so often a **bear** wanders in and walks toward your cat. If it bumps you, you drop
-   everything you're carrying and get pushed back. Swipe it with **J** or **Z**: each swipe pushes it
-   back, and after 3 swipes it runs away. It comes back later.
-5. When the entrance is done, your cat goes inside the den, where it is safe. You win!
+5. Watch out for visitors (see below). Swipe them with **J** or **Z**.
+6. When the entrance is done, your cat goes inside the den, where it is safe. You win! Press Space
+   to keep playing in the forest, or J to go back to the title.
 
-The game is made for kids: nobody gets hurt, there's no health bar, and nothing scary happens.
+### Hearts and armor
+
+- Your cat has **3 hearts** (top left, under the name). Next to them is the **armor** icon.
+- The iron armor **blocks the first hit completely**: no heart lost, nothing dropped. Then it shows
+  as cracked (darker, with a crack line), and hits cost hearts.
+- After any hit the cat flashes for about 1.5 seconds and can't be hit again.
+- At 0 hearts the cat **faints**: it lies down with stars spinning, then wakes up next to the plane
+  with full hearts. The den stays built; whatever it was carrying is lost.
+- **Finishing the den fixes the armor.** After that, rest inside the den (Space at the den): you get
+  1 heart back every 3 seconds, and the armor is fixed after 3 seconds.
+
+### Bears and wolves
+
+| | Bear | Wolf |
+| --- | --- | --- |
+| Looks | Big and brown | Smaller, gray, pointy ears, bushy tail |
+| Speed | Slow | 1.5x as fast as a bear |
+| Swipes to scare it off | 3 | 1 |
+| A touch costs | 1 heart (or cracks the armor) | 1 heart (or cracks the armor) |
+| Makes you drop your stuff? | Yes | No |
+| When they show up | 1 bear from the start, a 2nd after the walls, a 3rd after the roof | In pairs, after the base |
+
+- Wolves walk in from the edge of the screen and **howl first**: a "!" bounces over each one for
+  about 1 second before they start chasing, so there is time to get ready.
+- Scared-off bears and wolves come back later.
+- There are **never more than 4** bears and wolves on screen at once. Visitors also arrive at least
+  8 seconds apart, so it never piles up all at once.
+- Nobody can get into the den. While your cat rests inside, everyone runs off and nobody new comes.
+
+The game is made for kids: nobody gets hurt, fainting is just a dizzy nap, and nothing scary happens.
 
 ## Saving
 
-Progress saves by itself in your browser's local storage under the key `inthewild.save.v1`: the
-cat's name, what it carries, where it stands, and how much of the den is built. Close the page and
-open `index.html` again to pick up where you left off.
+Progress saves by itself in your browser's local storage under the key `inthewild.save.v2`: the
+cat's name, what it carries, where it stands, how much of the den is built, its hearts, and whether
+the armor is cracked. Close the page and open `index.html` again to pick up where you left off
+(the crash intro doesn't play again).
 
-The **Reset** button in the bottom-right corner erases the saved game and goes back to the title
-screen.
+If you have a save from the first version (`inthewild.save.v1`), the game moves it over to
+`inthewild.save.v2` the first time it loads, with full hearts and the armor in one piece.
+
+The **Reset** button in the bottom-right corner erases the saved game (both keys) and goes back to
+the title screen.
 
 Saves belong to the browser on that computer. A different browser starts fresh.
 
@@ -72,13 +111,17 @@ Saves belong to the browser on that computer. A different browser starts fresh.
 | --- | --- |
 | `index.html` | The page: the game canvas and the Reset button |
 | `style.css` | Centers the game and styles the Reset button |
-| `js/art.js` | Palette, pixel font, and every sprite: the cat, bear, plane, trees, bushes, den stages |
-| `js/game.js` | The map, rules, cat and bear behavior, saving, and drawing each screen |
+| `js/art.js` | Palette, pixel font, and every sprite: the cat (and its cracked armor), bear, wolf, plane, trees, bushes, den stages, hearts |
+| `js/game.js` | The map, rules, crash intro, cat, bear and wolf behavior, saving, and drawing each screen |
 | `js/main.js` | Screen scaling, keyboard, the game loop, and the Reset button |
 
-## Version 2 ideas (not built yet)
+Want to tune how hard it is? The numbers are at the top of `js/game.js`: `MAX_ENEMIES`, `SPAWN_GAP`,
+`BEAR_RETURN`, `WOLF_RETURN`, `MAX_HEARTS`, `HIT_INVULN`, and the speeds in `KINDS`.
 
-- Armor that blocks one hit from the bear
-- Health hearts
-- More than one bear at a time
-- An animated plane-crash intro
+## Version 2 (done)
+
+- [x] Animated plane-crash intro
+- [x] Health hearts
+- [x] Armor that blocks one hit
+- [x] More than one bear at a time
+- [x] Wolves (new enemy)
