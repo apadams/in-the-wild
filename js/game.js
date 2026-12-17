@@ -1392,6 +1392,8 @@
   }
   ITW.startBoss = startBoss;
 
+  function plural(label) { return label === 'WOLF' ? 'WOLVES' : label + 'S'; }
+
   function bossFight(S) { return !!(S.boss && !S.boss.beaten); }
 
   function updateBoss(S, dt) {
@@ -1419,7 +1421,7 @@
     B.out = true;
     S.stats.spawns.boss++;
     toast(S, B.warned ? 'THE ' + KINDS[B.kind].label + ' IS BACK!'
-                      : 'THE ' + KINDS[B.kind].label + '! SWIPE IT ' + B.max + ' TIMES. WATCH FOR THE "!"', 3.2);
+                      : 'THE ' + KINDS[B.kind].label + '! SWIPE IT ' + B.max + ' TIMES. DODGE WHEN IT SHAKES!', 3.2);
     B.warned = true;
   }
 
@@ -1478,7 +1480,7 @@
     S.levelDone = null;
     S.cat.invuln = 1;
     toast(S, 'LEVEL ' + (S.level + 1) + ': ' + lvl(S).name + '! BUILD A NEW DEN. WATCH OUT FOR ' +
-      KINDS[lvl(S).main].label + 'S!', 4);
+      plural(KINDS[lvl(S).main].label) + '!', 4);
     ITW.save(S);
   }
 
@@ -2427,7 +2429,7 @@
     ITW.drawText(ctx, t2, (W - ITW.textWidth(t2)) / 2, y0 + 70, C.CREAM, 1, { outline: C.OUTLINE });
     var t3 = 'NEXT: LEVEL ' + (S.level + 1) + ' - ' + lvl(S).name;
     ITW.drawText(ctx, t3, (W - ITW.textWidth(t3)) / 2, y0 + 84, C.WHITE, 1, { outline: C.OUTLINE });
-    var t4 = 'WATCH OUT FOR ' + KINDS[lvl(S).main].label + 'S!';
+    var t4 = 'WATCH OUT FOR ' + plural(KINDS[lvl(S).main].label) + '!';
     ITW.drawText(ctx, t4, (W - ITW.textWidth(t4)) / 2, y0 + 96, C.ORANGE, 1, { outline: C.OUTLINE });
     if (S.winT > 0.8 && Math.floor(S.time * 2) % 2 === 0) {
       var p = 'SPACE: GO ON';
