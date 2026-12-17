@@ -38,7 +38,7 @@ The picture scales up in whole steps so the pixels stay sharp: 3x in a normal br
 ## How to play
 
 1. On the title screen, pick a name: **Meowskers**, **Whipskers**, or **Cutie Pants** (Left/Right).
-   Under it, pick the level with Up/Down and switch gore with G. Press Space.
+   Under it, pick the difficulty with Up/Down and switch gore with G. Press Space.
 2. Watch the plane fly over, sputter, and land in the clearing with a big puff of smoke. Your cat
    climbs out. (Press Space to skip this. It only plays when you start a new game.)
 3. Walk up to a **tree** and press Space to pick up a **stick**. Walk up to a **bush** and press Space
@@ -55,8 +55,11 @@ The picture scales up in whole steps so the pixels stay sharp: 3x in a normal br
    | Entrance | 2 sticks, 1 moss |
 
 5. Watch out for visitors (see below). Swipe them with **J** or **Z**.
-6. When the entrance is done, your cat goes inside the den, where it is safe. You win! Press Space
-   to keep playing in the forest, or J to go back to the title.
+6. When the entrance is done, the ground rumbles and the forest's **zombie boss** comes (see Levels
+   and zombie bosses below). Swipe it until its green bar is empty.
+7. Beat the boss to clear the level and move on to the next forest, where you build a new den.
+8. Beat the third zombie and you win! Press Space to keep playing in the forest, or J to go back to
+   the title.
 
 ### Hearts and armor
 
@@ -107,10 +110,49 @@ The picture scales up in whole steps so the pixels stay sharp: 3x in a normal br
 The game is made for kids: fainting is just a dizzy nap, and nothing scary happens. With gore on
 (see below), the claws leave a few red pixels on the animals.
 
-### Levels (Phase 4)
+### Levels and zombie bosses (Phase 5)
 
-Pick the level on the title screen with Up/Down. It shows next to the cat's name during the game
-and is saved. You can change it any time from the title screen (reload the page to get there).
+There are three forests. Each one has a main enemy, and its boss is a big **zombie** version of that
+enemy: green, stitched up, with red eyes, twice the size. The top bar shows which level you are on
+(LV1, LV2, LV3).
+
+| Level | Forest | Main enemy | Others | Boss |
+| --- | --- | --- | --- | --- |
+| 1 | Bear Woods (the crash site, daytime) | Bears | Wolves after the base, rabbits as before | Zombie Bear |
+| 2 | Wolf Ridge (dusk) | Wolves, from the start and more often | One bear after the walls, rabbits one part later than level 1 | Zombie Wolf |
+| 3 | Rabbit Hollow (night) | Rabid rabbits, from the start, two at a time | One bear after the roof, wolves after the walls | Zombie Rabbit |
+
+How a level goes:
+
+- Build the den as usual. When the entrance is done, everything else runs off, a warning says what
+  is coming, and the ground rumbles. A few seconds later the zombie walks in.
+- During the boss fight nobody else comes. The boss's name and a green bar show at the top right.
+- Each swipe takes one notch off the bar. The zombie sometimes stops, shakes with a green **!**, and
+  then lunges in a straight line: that is the moment to step aside. Its touch works like any other
+  (the armor blocks one, then hearts).
+- If you go into the den or faint, the zombie runs off. It comes back about 4 seconds after you are
+  out again, with the same number of swipes left.
+- The Zombie Wolf howls before it charges. The Zombie Rabbit dashes and stops like a rabid rabbit
+  and does not lunge.
+- Beat it and a "LEVEL CLEAR" screen shows what comes next. Press Space to go on. The new forest
+  starts fresh (no den, every tree and bush full, empty paws, full hearts, armor fixed). Your berries,
+  name, difficulty, gore setting and faint count come with you.
+- Beating the Zombie Rabbit on level 3 shows the win screen.
+
+Swipes to beat each zombie:
+
+| | Easy | Normal | Hard |
+| --- | --- | --- | --- |
+| Zombie Bear | 6 | 8 | 10 |
+| Zombie Wolf | 5 | 6 | 8 |
+| Zombie Rabbit | 5 | 6 | 8 |
+
+With gore on, the zombies get the same red splats as other animals. With gore off, they don't.
+
+### Difficulty (Phase 4)
+
+Pick the difficulty on the title screen with Up/Down. It shows next to the cat's name during the
+game and is saved. You can change it any time from the title screen (reload the page to get there).
 
 | | Easy | Normal | Hard |
 | --- | --- | --- | --- |
@@ -140,19 +182,22 @@ screen to turn gore off (or back on). The setting is saved.
 
 ## Saving
 
-Progress saves by itself in your browser's local storage under the key `inthewild.save.v4`: the
-cat's name, the level, the gore setting, the faint count, what it carries, its berries, where it stands, how much of the den is built, its hearts,
+Progress saves by itself in your browser's local storage under the key `inthewild.save.v5`: the
+cat's name, which level (forest) you are on, whether its boss is beaten and how many swipes it has
+taken, the difficulty, the gore setting, the faint count, what it carries, its berries, where it stands, how much of the den is built, its hearts,
 whether the armor is cracked, and which trees and bushes have been picked (with their grow-back
 timers). Close the page and open `index.html` again to pick up where you left off (the crash intro
 doesn't play again).
 
-An older save is moved over to `inthewild.save.v4` the first time the game loads, instead of being
-thrown away. Every older save starts on Normal with gore on and 0 faints. A Phase 3 save
+An older save is moved over to `inthewild.save.v5` the first time the game loads, instead of being
+thrown away. Every older save starts on level 1 (Bear Woods). A save whose den was already finished
+(including a won Phase 4 game) gets the Zombie Bear when you continue. A Phase 4 save
+(`inthewild.save.v4`) keeps everything else. Saves from before Phase 4 also start on Normal with gore on and 0 faints. A Phase 3 save
 (`inthewild.save.v3`) keeps everything else; a Phase 2 save (`inthewild.save.v2`) keeps everything and starts with an empty berry
 pouch and every tree and bush full; a Phase 1 save (`inthewild.save.v1`) also gets full hearts and
 the armor in one piece.
 
-The **Reset** button in the bottom-right corner erases the saved game (all four keys) and goes back
+The **Reset** button in the bottom-right corner erases the saved game (all five keys) and goes back
 to the title screen.
 
 Saves belong to the browser on that computer. A different browser starts fresh.
@@ -200,3 +245,9 @@ screen, when rabbits start), `MAX_HEARTS`, the speeds in `KINDS`, the rabbit's `
 - [x] Easy, Normal and Hard levels
 - [x] Rabid rabbits (new enemy)
 - [x] A little gore, with an on/off switch
+
+## Phase 5 (done)
+
+- [x] Three levels (Bear Woods, Wolf Ridge, Rabbit Hollow), each with its own main enemy
+- [x] A zombie boss at the end of each level (Zombie Bear, Zombie Wolf, Zombie Rabbit)
+- [x] Level clear screen; save v5 moves older saves over

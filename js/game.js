@@ -32,12 +32,13 @@
   var DIFFICULTY_ORDER = ['easy', 'normal', 'hard'];
   var DIFFICULTY = {
     easy:   { label: 'EASY',   color: 'LTGREEN', spawnGap: 11, bearReturn: [24, 34], wolfReturn: [32, 42],
-              rabbitReturn: [45, 60], rabbitStage: 2, speed: 0.8, hitInvuln: 2.2, maxEnemies: 4 },
+              rabbitReturn: [45, 60], rabbitStage: 2, speed: 0.8, hitInvuln: 2.2, maxEnemies: 4, bossHp: 0.75 },
     normal: { label: 'NORMAL', color: 'CREAM',   spawnGap: 8,  bearReturn: [18, 26], wolfReturn: [24, 32],
-              rabbitReturn: [30, 40], rabbitStage: 1, speed: 1.0, hitInvuln: 1.5, maxEnemies: 4 },
+              rabbitReturn: [30, 40], rabbitStage: 1, speed: 1.0, hitInvuln: 1.5, maxEnemies: 4, bossHp: 1 },
     hard:   { label: 'HARD',   color: 'ORANGE',  spawnGap: 6,  bearReturn: [14, 20], wolfReturn: [18, 24],
-              rabbitReturn: [16, 24], rabbitStage: 0, speed: 1.2, hitInvuln: 1.2, maxEnemies: 5 }
+              rabbitReturn: [16, 24], rabbitStage: 0, speed: 1.2, hitInvuln: 1.2, maxEnemies: 5, bossHp: 1.25 }
   };
+  // bossHp: the zombie boss takes this times its swipes (Phase 5)
   var DEFAULT_DIFFICULTY = 1;  // NORMAL
 
   // Phase 4: rabid rabbits. They dash in short zig-zag bursts, then stop for a moment.
@@ -57,13 +58,13 @@
   var MAX_HEARTS = 3;
   var SLOT_UNLOCK_DELAY = 8;  // a new bear (or the first wolves) arrive this long after unlocking
   var WOLF_HOWL_SECS = 1.0;   // wolves howl this long before they chase
-  var BEAR_SLOT_STAGE = [0, 2, 3]; // bear 1 from the start, bear 2 after the walls, bear 3 after the roof
-  var WOLF_STAGE = 1;              // wolves after the base
+  // Which bears and wolves come when is now per level: see LEVELS (Phase 5). In Bear Woods
+  // bear 1 comes from the start, bear 2 after the walls, bear 3 after the roof, wolves after the base.
   var REST_HEART_SECS = 3;    // resting in the den: +1 heart this often
   var REST_ARMOR_SECS = 3;    // resting in the den this long fixes the armor
   var FAINT_LIE_SECS = 2.6;   // lying down with stars
   var FAINT_FADE_SECS = 0.6;  // fade out, wake by the plane, fade in
-  var WAKE_POS = { x: 84, y: 64 };   // next to the plane's nose
+  var WAKE_POS = { x: 84, y: 64 };   // next to the plane's nose (Bear Woods; see LEVELS[].wake)
 
   // Phase 3: berries, the inventory, and trees/bushes that run out and grow back
   var BERRY_HEAL = 1;          // hearts you get back from eating one berry (E)
@@ -85,6 +86,43 @@
             feet: function (b) { return { x: b.x + 3, y: b.y + 9, w: 10, h: 5 }; },
             body: function (b) { return { x: b.x + 2, y: b.y + 3, w: 12, h: 11 }; } }
   };
+  Object.keys(KINDS).forEach(function (k) { KINDS[k].base = k; KINDS[k].scale = 1; });
+
+  // Phase 5: zombie bosses. Each level ends with a big (2x) zombie version of that level's
+  // main enemy. It comes once the den is finished. Its hits are kept if it runs off
+  // (the cat rests in the den or faints): it comes back BOSS_RETURN_SECS later.
+  //   hp      swipes to beat it on NORMAL (times DIFFICULTY.bossHp, rounded)
+  //   chase   walking speed (the zombie rabbit: dash speed)
+  //   lunge   speed of its lunge, after a BOSS_WINDUP_SECS warning with a "!"
+  //   kb      how far a swipe pushes it back (it is heavy)
+  var BOSSES = {
+    zbear:   { base: 'bear',   label: 'ZOMBIE BEAR',   hp: 8, chase: 26, enter: 40, lunge: 90,  kb: 70, flee: 90,  drops: true },
+    zwolf:   { base: 'wolf',   label: 'ZOMBIE WOLF',   hp: 6, chase: 40, enter: 60, lunge: 120, kb: 90, flee: 110, drops: false },
+    zrabbit: { base: 'rabbit', label: 'ZOMBIE RABBIT', hp: 6, chase: 80, enter: 70, lunge: 0,   kb: 100, flee: 120, drops: false }
+  };
+  var BOSS_SCALE = 2;
+  var BOSS_WARN_SECS = 3.5;      // "something is coming..." before the boss walks in
+  var BOSS_RETURN_SECS = 4;      // a boss that ran off comes back this long after the cat is out again
+  var BOSS_LUNGE_EVERY = [3.5, 5.5];
+  var BOSS_WINDUP_SECS = 0.9;    // stands still with a "!" before a lunge: time to step aside
+  var BOSS_LUNGE_SECS = 0.6;
+  var BOSS_DIE_SECS = 1.6;       // the beaten zombie flashes and sinks into the ground
+  Object.keys(BOSSES).forEach(function (k) {
+    var B = BOSSES[k], base = KINDS[B.base];
+    var f0 = base.feet({ x: 0, y: 0 }), b0 = base.body({ x: 0, y: 0 });
+    var sc = BOSS_SCALE;
+    KINDS[k] = {
+      label: B.label, base: B.base, boss: true, scale: sc, chase: B.chase, enter: B.enter, flee: B.flee,
+      lunge: B.lunge, hits: B.hp, kb: B.kb, drops: B.drops,
+      feet: function (e) { return { x: e.x + f0.x * sc, y: e.y + f0.y * sc, w: f0.w * sc, h: f0.h * sc }; },
+      body: function (e) { return { x: e.x + b0.x * sc, y: e.y + b0.y * sc, w: b0.w * sc, h: b0.h * sc }; }
+    };
+  });
+  // Where a boss walks in from, and where it stops (clear of trees on every level's map).
+  var BOSS_SPOTS = {
+    right:  { spawn: { x: 340, y: 56 }, inside: { x: 236, y: 56 } },
+    bottom: { spawn: { x: 136, y: 200 }, inside: { x: 136, y: 88 } }
+  };
 
   // Intro timeline (seconds)
   var INTRO = { sputter: 2.6, propStop: 4.0, crash: 5.0, climb: 6.2, done: 7.4 };
@@ -100,7 +138,7 @@
   //   T tree (blocks, gives sticks)    B bush (blocks, gives moss)
   //   . grass   , flowers   _ dirt path (where the bear comes in)
   //   P crashed plane (blocks)   D/d den site (blocks, build here)
-  var MAP = [
+  var MAP_BEAR_WOODS = [
     'TTTTTTTTTTTTTTTTTTTT',
     'TT..,....T....B...TT',
     'T.........,.......BT',
@@ -113,6 +151,52 @@
     'T..,.........T....TT',
     'TTTTTTTTT__TTTTTTTTT'
   ];
+  var MAP_WOLF_RIDGE = [
+    'TTTTTTTTTTTTTTTTTTTT',
+    'TTT....B.....T...TTT',
+    'T....T.....,.....B.T',
+    'T.B......T....T....T',
+    'T.....,.....Dd....._',
+    'T....T......dd....__',
+    'T.B...............__',
+    'T.....T.......B....T',
+    'TT..B.....,....T..TT',
+    'T.....T.....B.....TT',
+    'TTTTTTTTT__TTTTTTTTT'
+  ];
+  var MAP_RABBIT_HOLLOW = [
+    'TTTTTTTTTTTTTTTTTTTT',
+    'T..B....T.....B...TT',
+    'T.......,..B.......T',
+    'TT...B.......T...B.T',
+    'T..T........Dd....._',
+    'T.....,.....dd....__',
+    'T.B.....,....B....__',
+    'T....T..........B..T',
+    'T.B.......,...T....T',
+    'TT....T.....B....TTT',
+    'TTTTTTTTT__TTTTTTTTT'
+  ];
+
+  // Phase 5: the levels. Every level has its own forest, a main enemy that shows up the
+  // most, and a zombie boss: the main enemy, but big and undead. Build the den, beat the
+  // boss, and the next level starts. Every map keeps the den, the cat's start and the two
+  // ways in (the path on the right and the gap at the bottom) in the same places.
+  //   bearStages   one entry per bear slot: that bear comes once this many den parts are built
+  //   wolfStage    wolf pairs come once this many den parts are built (null: never)
+  //   rabbitShift  added to the difficulty's rabbitStage (when rabbits start), 0..3
+  //   rabbitMax    rabid rabbits on screen at once
+  //   wolfMul, rabbitMul   their come-back times are multiplied by this
+  //   tint         a see-through color laid over the ground (dusk, night)
+  var LEVELS = [
+    { name: 'BEAR WOODS', main: 'bear', boss: 'zbear', map: MAP_BEAR_WOODS, plane: true, wake: { x: 84, y: 64 },
+      bearStages: [0, 2, 3], wolfStage: 1, rabbitShift: 0, rabbitMax: 1, wolfMul: 1, rabbitMul: 1, tint: null },
+    { name: 'WOLF RIDGE', main: 'wolf', boss: 'zwolf', map: MAP_WOLF_RIDGE, plane: false, wake: { x: 96, y: 80 },
+      bearStages: [2], wolfStage: 0, rabbitShift: 1, rabbitMax: 1, wolfMul: 0.6, rabbitMul: 1, tint: 'rgba(150,70,110,0.16)' },
+    { name: 'RABBIT HOLLOW', main: 'rabbit', boss: 'zrabbit', map: MAP_RABBIT_HOLLOW, plane: false, wake: { x: 96, y: 80 },
+      bearStages: [3], wolfStage: 2, rabbitShift: -3, rabbitMax: 2, wolfMul: 1, rabbitMul: 0.6, tint: 'rgba(30,42,90,0.24)' }
+  ];
+  var MAP = LEVELS[0].map;
 
   var CAT_START = { x: 6 * T, y: 5 * T };
   var DEN = { tx: 12, ty: 4, x: 12 * T, y: 4 * T, w: 2 * T, h: 2 * T };
@@ -131,7 +215,7 @@
 
   ITW.CONST = {
     T: T, COLS: COLS, ROWS: ROWS, MAP_Y: MAP_Y, W: W, H: H,
-    NAMES: NAMES, STAGES: STAGES, MAP: MAP, MAX_ITEMS: MAX_ITEMS,
+    NAMES: NAMES, STAGES: STAGES, MAP: MAP, MAX_ITEMS: MAX_ITEMS, LEVELS: LEVELS, BOSSES: BOSSES,
     BERRY_HEAL: BERRY_HEAL, MAX_BERRIES: MAX_BERRIES, PICKINGS: PICKINGS, REGROW_SECS: REGROW_SECS,
     DIFFICULTY: DIFFICULTY, DIFFICULTY_ORDER: DIFFICULTY_ORDER
   };
@@ -139,6 +223,19 @@
   // The current difficulty's numbers.
   function diff(S) { return DIFFICULTY[DIFFICULTY_ORDER[S.diffIdx]] || DIFFICULTY.normal; }
   ITW.diff = diff;
+  function lvl(S) { return LEVELS[S.level || 0] || LEVELS[0]; }
+  ITW.lvl = lvl;
+  function wakePos(S) { return lvl(S).wake; }
+
+  // Switch the map to the level's forest (and redraw the ground if drawing is set up).
+  var CUR_LEVEL = LEVELS[0];
+  function setLevelMap(S) {
+    CUR_LEVEL = lvl(S);
+    MAP = CUR_LEVEL.map;
+    ITW.CONST.MAP = MAP;
+    if (PAL) mapCanvas = buildMapCanvas(S);
+  }
+  ITW.setLevelMap = setLevelMap;
 
   // ---------------------------------------------------------------------------
   // Map helpers and collision
@@ -194,12 +291,29 @@
   // Game state
   // ---------------------------------------------------------------------------
   function freshProgress(S) {
+    S.level = 0;        // Phase 5: which level (0 = Bear Woods)
+    S.bossBeaten = false;
+    S.boss = null;
+    S.levelDone = null;
+    setLevelMap(S);
+    resetLevelProgress(S);
+    S.berries = 0;
+    S.faintCount = 0;  // Phase 4: how many times the cat has fainted this game (saved)
+    S.stats = {
+      touches: { bear: 0, wolf: 0, rabbit: 0, zbear: 0, zwolf: 0, zrabbit: 0 }, armorBlocks: 0, faints: 0, maxEnemies: 0, blockedSpawns: 0,
+      spawns: { bear: 0, wolfPairs: 0, rabbit: 0, boss: 0 }, berriesEaten: 0, regrown: 0, splats: 0, bossesBeaten: 0, bossHits: 0
+    };
+    initEnemies(S, FIRST_BEAR_DELAY);
+  }
+
+  // Everything that starts over in a new level: the cat by the start, empty paws, no den,
+  // full hearts, armor fixed, every tree and bush full. (Berries and faints are kept.)
+  function resetLevelProgress(S) {
     S.cat = {
       x: CAT_START.x, y: CAT_START.y, face: 'down', moving: false, walkT: 0,
       attackT: 0, attackCd: 0, hitDone: false, invuln: 0, kbx: 0, kby: 0, hidden: false
     };
     S.items = [];
-    S.berries = 0;
     S.res = {};      // picked trees/bushes: "tx,ty" -> { left: pickings left, regrow: seconds }
     S.stage = 0;
     S.prog = { stick: 0, moss: 0 };
@@ -210,13 +324,8 @@
     S.inDen = null;
     S.intro = null;
     S.shake = 0;
-    S.faintCount = 0;  // Phase 4: how many times the cat has fainted this game (saved)
     S.gore = [];       // red splats and marks (only drawn when gore is on)
-    initEnemies(S, FIRST_BEAR_DELAY);
-    S.stats = {
-      touches: { bear: 0, wolf: 0, rabbit: 0 }, armorBlocks: 0, faints: 0, maxEnemies: 0, blockedSpawns: 0,
-      spawns: { bear: 0, wolfPairs: 0, rabbit: 0 }, berriesEaten: 0, regrown: 0, splats: 0
-    };
+    S.enemies = [];
     S.particles = [];
     S.floaters = [];
     S.toast = { text: '', t: 0 };
@@ -230,21 +339,28 @@
   function initEnemies(S, firstDelay) {
     S.enemies = [];
     S.spawn = {
-      gap: 0, bearT: [firstDelay, null, null], wolfT: null, rabbitT: null,
+      gap: 0, bearT: lvl(S).bearStages.map(function () { return null; }), wolfT: null, rabbitT: null,
       blocked: 0, seenBear: !!(S.spawn && S.spawn.seenBear), seenWolf: !!(S.spawn && S.spawn.seenWolf),
       seenRabbit: !!(S.spawn && S.spawn.seenRabbit)
     };
     unlockSlots(S, firstDelay);
+    if (S.boss && !S.boss.beaten) { S.boss.out = false; S.boss.t = Math.min(S.boss.t, BOSS_RETURN_SECS); }
   }
 
   // Open up more bears and the wolves as the den grows.
   function unlockSlots(S, delay) {
     var sp = S.spawn;
-    for (var i = 0; i < BEAR_SLOT_STAGE.length; i++) {
-      if (sp.bearT[i] === null && S.stage >= BEAR_SLOT_STAGE[i]) sp.bearT[i] = delay + i * 4;
+    var L = lvl(S);
+    for (var i = 0; i < L.bearStages.length; i++) {
+      if (sp.bearT[i] === null && S.stage >= L.bearStages[i]) sp.bearT[i] = delay + i * 4;
     }
-    if (sp.wolfT === null && S.stage >= WOLF_STAGE) sp.wolfT = delay;
-    if (sp.rabbitT === null && S.stage >= diff(S).rabbitStage) sp.rabbitT = delay + RABBIT_FIRST_EXTRA;
+    if (sp.wolfT === null && L.wolfStage !== null && S.stage >= L.wolfStage) sp.wolfT = delay;
+    if (sp.rabbitT === null && S.stage >= rabbitStage(S)) sp.rabbitT = delay + RABBIT_FIRST_EXTRA;
+  }
+
+  // When rabbits start on this level and difficulty (den parts built).
+  function rabbitStage(S) {
+    return Math.max(0, Math.min(STAGES.length - 1, diff(S).rabbitStage + lvl(S).rabbitShift));
   }
 
   ITW.newState = function () {
@@ -258,15 +374,17 @@
 
   // ---------------------------------------------------------------------------
   // Saving: everything goes into localStorage under one key.
-  // Phase 4 uses "inthewild.save.v4" (adds the difficulty, the faint count and the gore
-  // setting). An older save ("inthewild.save.v3" from Phase 3, "inthewild.save.v2" from
-  // Phase 2, or "inthewild.save.v1" from Phase 1) is moved over the first time the game loads.
+  // Phase 5 uses "inthewild.save.v5" (adds the level, whether its boss is beaten, and the
+  // boss's hits so far). An older save ("inthewild.save.v4" from Phase 4, v3, v2 or v1) is
+  // moved over the first time the game loads, on level 1.
   // ---------------------------------------------------------------------------
-  var SAVE_KEY = 'inthewild.save.v4';
+  var SAVE_KEY = 'inthewild.save.v5';
+  var V4_SAVE_KEY = 'inthewild.save.v4';
   var V3_SAVE_KEY = 'inthewild.save.v3';
   var V2_SAVE_KEY = 'inthewild.save.v2';
   var OLD_SAVE_KEY = 'inthewild.save.v1';
   ITW.SAVE_KEY = SAVE_KEY;
+  ITW.V4_SAVE_KEY = V4_SAVE_KEY;
   ITW.V3_SAVE_KEY = V3_SAVE_KEY;
   ITW.V2_SAVE_KEY = V2_SAVE_KEY;
   ITW.OLD_SAVE_KEY = OLD_SAVE_KEY;
@@ -283,8 +401,11 @@
   ITW.save = function (S) {
     var c = S.cat, fainted = !!S.faint;
     var data = {
-      version: 4,
+      version: 5,
       name: NAMES[S.nameIdx],
+      level: S.level || 0,
+      bossBeaten: !!S.bossBeaten,
+      bossHits: S.boss && !S.boss.beaten ? S.boss.hits : 0,
       difficulty: DIFFICULTY_ORDER[S.diffIdx],
       gore: !!S.goreOn,
       faints: S.faintCount,
@@ -294,7 +415,7 @@
       prog: { stick: S.prog.stick, moss: S.prog.moss },
       // a cat that is fainting is saved the way it will wake up: by the plane, full hearts, empty paws
       items: fainted ? [] : S.items.slice(),
-      cat: fainted ? { x: WAKE_POS.x, y: WAKE_POS.y, face: 'right' }
+      cat: fainted ? { x: wakePos(S).x, y: wakePos(S).y, face: 'right' }
                    : { x: Math.round(c.x), y: Math.round(c.y), face: c.face },
       hearts: fainted ? MAX_HEARTS : S.hearts,
       armor: S.armorCracked ? 'cracked' : 'ok',
@@ -313,9 +434,15 @@
     return d && typeof d === 'object' ? d : null;
   }
 
-  // from: 1, 2, 3 or 4 (which version of save this is)
+  // from: 1, 2, 3, 4 or 5 (which version of save this is)
   function applySave(S, d, from) {
     var fromV1 = from === 1;
+    // Phase 5: the level. Older saves are on level 1 (Bear Woods), boss not beaten yet.
+    var lv = from >= 5 ? d.level | 0 : 0;
+    S.level = lv >= 0 && lv < LEVELS.length ? lv : 0;
+    S.bossBeaten = from >= 5 && S.level === (d.level | 0) && !!d.bossBeaten;
+    S.boss = null;
+    setLevelMap(S);
     var idx = NAMES.indexOf(d.name);
     S.nameIdx = idx >= 0 ? idx : 0;
     // Phase 4: older saves start on NORMAL with gore on and 0 faints.
@@ -325,7 +452,8 @@
     S.won = !!d.won;
     // Phase 1 ended the game at the win screen. Phase 2 lets you keep playing after it.
     S.hasProgress = fromV1 ? (!!d.started && !S.won) : !!d.started;
-    if (!S.hasProgress) return;
+    if (!S.hasProgress) { S.level = 0; S.bossBeaten = false; setLevelMap(S); return; }
+    S.savedBossHits = from >= 5 ? Math.max(0, d.bossHits | 0) : 0;
     S.faintCount = from >= 4 ? Math.max(0, Math.min(99999, d.faints | 0)) : 0;
     S.stage = Math.max(0, Math.min(STAGES.length, d.stage | 0));
     if (fromV1) S.stage = Math.min(STAGES.length - 1, S.stage);
@@ -369,12 +497,13 @@
 
   ITW.load = function (S) {
     var d = readKey(SAVE_KEY);
-    if (d) { applySave(S, d, 4); return true; }
-    // Move an older save over. Phase 3: same progress, on NORMAL, 0 faints. Phase 2: also
-    // an empty berry pouch and every tree and bush full. Phase 1: the same, plus full
-    // hearts and armor in one piece.
-    var from = 3;
-    var old = readKey(V3_SAVE_KEY);
+    if (d) { applySave(S, d, 5); return true; }
+    // Move an older save over. Phase 4: same progress, on level 1. Phase 3: also on NORMAL,
+    // 0 faints. Phase 2: also an empty berry pouch and every tree and bush full. Phase 1: the
+    // same, plus full hearts and armor in one piece.
+    var from = 4;
+    var old = readKey(V4_SAVE_KEY);
+    if (!old) { from = 3; old = readKey(V3_SAVE_KEY); }
     if (!old) { from = 2; old = readKey(V2_SAVE_KEY); }
     if (!old) { from = 1; old = readKey(OLD_SAVE_KEY); }
     if (!old) return false;
@@ -384,6 +513,7 @@
     if (from === 1) S.migratedFromV1 = true;
     try {
       if (window.localStorage.getItem(SAVE_KEY)) {
+        window.localStorage.removeItem(V4_SAVE_KEY);
         window.localStorage.removeItem(V3_SAVE_KEY);
         window.localStorage.removeItem(V2_SAVE_KEY);
         window.localStorage.removeItem(OLD_SAVE_KEY);
@@ -395,6 +525,7 @@
   ITW.clearSave = function () {
     try {
       window.localStorage.removeItem(SAVE_KEY);
+      window.localStorage.removeItem(V4_SAVE_KEY);
       window.localStorage.removeItem(V3_SAVE_KEY);
       window.localStorage.removeItem(V2_SAVE_KEY);
       window.localStorage.removeItem(OLD_SAVE_KEY);
@@ -445,8 +576,11 @@
     if (S.hasProgress) {
       // Continuing a saved game: no intro, straight into the forest.
       S.mode = 'play';
+      setLevelMap(S);
       initEnemies(S, FIRST_BEAR_DELAY);
-      toast(S, 'WELCOME BACK, ' + NAMES[S.nameIdx].toUpperCase() + '!');
+      toast(S, 'WELCOME BACK, ' + NAMES[S.nameIdx].toUpperCase() + '! LEVEL ' + (S.level + 1) + ': ' + lvl(S).name);
+      // The den was finished but the zombie boss is not beaten yet: it is still coming.
+      if (S.stage >= STAGES.length && !S.bossBeaten) startBoss(S, S.savedBossHits || 0);
     } else {
       freshProgress(S);
       S.hasProgress = true;
@@ -725,9 +859,9 @@
       S.prog = { stick: 0, moss: 0 };
       burst(S, denCx, denCy, [ITW.C.CREAM, ITW.C.WHITE, ITW.C.LTGREEN, ITW.C.TAN], 16, 70);
       if (S.stage >= STAGES.length) {
-        toast(S, 'THE DEN IS FINISHED!', 3);
         S.armorCracked = false; // finishing the den fixes the armor
-        startDenEnter(S, true);
+        if (S.bossBeaten) startDenEnter(S, false);
+        else startBoss(S, 0);   // Phase 5: now the level's zombie boss comes
       } else {
         toast(S, 'YOU BUILT THE ' + st.name + '! NEXT: ' + STAGES[S.stage].name, 2.6);
         unlockSlots(S, SLOT_UNLOCK_DELAY);
@@ -774,7 +908,7 @@
 
   // Everyone on screen runs off (the cat went into the den, or fainted).
   function scareAll(S) {
-    S.enemies.forEach(function (e) { if (e.state !== 'flee') e.state = 'flee'; });
+    S.enemies.forEach(function (e) { if (e.state !== 'flee' && e.state !== 'dying') e.state = 'flee'; });
   }
 
   // ---------------------------------------------------------------------------
@@ -814,6 +948,19 @@
     var bb = enemyBody(e);
     burst(S, bb.x + bb.w / 2, bb.y + bb.h / 2, [ITW.C.WHITE, ITW.C.CREAM], 8, 60);
     var name = K.label;
+    if (e.boss) {
+      // Phase 5: the zombie boss. Its hits are kept even if it runs off.
+      var max = S.boss ? S.boss.max : K.hits;
+      if (S.boss) S.boss.hits = e.hits;
+      S.stats.bossHits++;
+      e.windup = 0; e.lunge = 0; e.lungeT = Math.max(e.lungeT, 1.5);
+      e.pause = 0.3;
+      splat(S, bb.x + bb.w / 2, bb.y + bb.h / 2, e.hits >= max ? GORE_SPLATS_DEFEAT : GORE_SPLATS_HIT);
+      if (e.hits >= max) { groundMark(S, bb.x + bb.w / 2, bb.y + bb.h); beatBoss(S, e); }
+      else floater(S, 'SWIPE! ' + e.hits + '/' + max, bb.x + bb.w / 2 - 24, bb.y - 8, ITW.C.WHITE);
+      ITW.save(S);
+      return;
+    }
     var defeated = e.hits >= K.hits;
     splat(S, bb.x + bb.w / 2, bb.y + bb.h / 2, defeated ? GORE_SPLATS_DEFEAT : GORE_SPLATS_HIT);
     if (defeated) {
@@ -851,6 +998,7 @@
     c.kby = dy / len * 180;
     c.invuln = diff(S).hitInvuln;
     e.pause = 1.0;
+    e.lunge = 0; e.windup = 0;
     var name = K.label;
     S.stats.touches[e.kind]++;
 
@@ -870,7 +1018,7 @@
     var dropped = K.drops && S.items.length > 0;
     if (K.drops) dropItems(S);
     if (S.hearts <= 0) { startFaint(S); return; }
-    if (dropped) toast(S, 'OOF! -1 HEART. THE BEAR MADE YOU DROP YOUR STUFF.', 2.4);
+    if (dropped) toast(S, 'OOF! -1 HEART. THE ' + name + ' MADE YOU DROP YOUR STUFF.', 2.4);
     else toast(S, 'OOF! -1 HEART. WATCH OUT FOR THE ' + name + '!', 2.2);
     ITW.save(S);
   }
@@ -907,7 +1055,7 @@
     } else { c.kbx = c.kby = 0; }
     if (!F.woke && F.t >= FAINT_LIE_SECS + FAINT_FADE_SECS / 2) {
       F.woke = true;
-      c.x = WAKE_POS.x; c.y = WAKE_POS.y; c.face = 'right';
+      c.x = wakePos(S).x; c.y = wakePos(S).y; c.face = 'right';
       c.kbx = c.kby = 0;
       S.hearts = MAX_HEARTS;
       S.items = [];
@@ -916,7 +1064,7 @@
       S.faint = null;
       c.invuln = diff(S).hitInvuln;
       S.spawn.gap = Math.max(S.spawn.gap, 6);
-      toast(S, NAMES[S.nameIdx].toUpperCase() + ' WOKE UP BY THE PLANE. ALL HEARTS BACK!', 3);
+      toast(S, NAMES[S.nameIdx].toUpperCase() + (lvl(S).plane ? ' WOKE UP BY THE PLANE.' : ' WOKE UP.') + ' ALL HEARTS BACK!', 3);
       ITW.save(S);
     }
   }
@@ -996,6 +1144,12 @@
       if (input.pressed.space) ITW.closeStory(S);
       return;
     }
+    if (S.mode === 'levelDone') {
+      S.winT += dt;
+      updateEffects(S, dt);
+      if (S.winT > 0.8 && input.pressed.space) startNextLevel(S);
+      return;
+    }
     if (S.mode === 'win') {
       S.winT += dt;
       updateEffects(S, dt);
@@ -1014,6 +1168,7 @@
       else if (S.inDen) updateDenRest(S, dt, input);
       else updateCat(S, dt, input);
       updateSpawner(S, dt);
+      if (S.mode === 'play') updateBoss(S, dt);
     }
     if (S.mode === 'denEnter') updateDenEnter(S, dt);
     if (S.mode === 'play' || S.mode === 'denEnter') {
@@ -1160,7 +1315,7 @@
     return S.enemies.some(function (e) { return e.kind === 'wolf'; });
   }
   function rabbitActive(S) {
-    return S.enemies.some(function (e) { return e.kind === 'rabbit'; });
+    return S.enemies.filter(function (e) { return e.kind === 'rabbit'; }).length >= lvl(S).rabbitMax;
   }
 
   // Pick an entry, usually the one farther from the cat so there is time to react.
@@ -1208,15 +1363,129 @@
   function spawnRabbit(S) {
     var entry = pickEntry(S);
     S.enemies.push(makeEnemy('rabbit', entry, entry));
-    S.spawn.rabbitT = 0;
+    // room for another one on this level (Rabbit Hollow): it comes after the usual wait
+    S.spawn.rabbitT = rabbitActive(S) ? 0 : rand(diff(S).rabbitReturn) * lvl(S).rabbitMul;
     S.stats.spawns.rabbit++;
     if (!S.spawn.seenRabbit) { S.spawn.seenRabbit = true; toast(S, 'A RABID RABBIT! IT ZIGZAGS FAST. 1 SWIPE SCARES IT.', 3); }
     else toast(S, 'THE RABID RABBIT IS BACK!', 2.2);
   }
 
+  // ---------------------------------------------------------------------------
+  // Phase 5: the zombie boss. Once the den is finished, everyone else runs off, the ground
+  // shakes, and BOSS_WARN_SECS later the level's zombie walks in. Beat it with swipes (its
+  // hits are kept if it runs off), and the level is done.
+  // ---------------------------------------------------------------------------
+  function bossMaxHits(S) {
+    return Math.max(3, Math.round(KINDS[lvl(S).boss].hits * diff(S).bossHp));
+  }
+  ITW.bossMaxHits = bossMaxHits;
+
+  function startBoss(S, hits) {
+    var kind = lvl(S).boss;
+    S.boss = { kind: kind, max: bossMaxHits(S), hits: Math.min(hits || 0, bossMaxHits(S) - 1),
+               t: BOSS_WARN_SECS, out: false, beaten: false, warned: false };
+    scareAll(S);
+    S.spawn.gap = 0;
+    S.shake = 0.6;
+    toast(S, 'THE DEN IS DONE... BUT SOMETHING IS COMING! A ' + KINDS[kind].label + '!', BOSS_WARN_SECS);
+    ITW.save(S);
+  }
+  ITW.startBoss = startBoss;
+
+  function bossFight(S) { return !!(S.boss && !S.boss.beaten); }
+
+  function updateBoss(S, dt) {
+    var B = S.boss;
+    if (!B || B.beaten || B.out) return;
+    if (S.faint || S.inDen || S.cat.hidden) return; // it waits while the cat is safe
+    B.t -= dt;
+    if (B.t > 0) {
+      // the ground rumbles before it shows up
+      if (B.t < 1.2) S.shake = Math.max(S.shake, 0.1);
+      return;
+    }
+    spawnBoss(S);
+  }
+
+  function spawnBoss(S) {
+    var B = S.boss, entry = pickEntry(S), spot = BOSS_SPOTS[entry.name];
+    var e = makeEnemy(B.kind, spot, entry);
+    e.boss = true;
+    e.hits = B.hits;
+    e.lungeT = rand(BOSS_LUNGE_EVERY);
+    e.windup = 0;
+    e.lunge = 0;
+    S.enemies.push(e);
+    B.out = true;
+    S.stats.spawns.boss++;
+    toast(S, B.warned ? 'THE ' + KINDS[B.kind].label + ' IS BACK!'
+                      : 'THE ' + KINDS[B.kind].label + '! SWIPE IT ' + B.max + ' TIMES. WATCH FOR THE "!"', 3.2);
+    B.warned = true;
+  }
+
+  // A boss that ran off (the cat hid or fainted) comes back later with the same hits.
+  function bossLeft(S) {
+    if (!S.boss || S.boss.beaten) return;
+    S.boss.out = false;
+    S.boss.t = BOSS_RETURN_SECS;
+  }
+
+  function beatBoss(S, e) {
+    var B = S.boss;
+    B.beaten = true;
+    S.bossBeaten = true;
+    S.stats.bossesBeaten++;
+    e.state = 'dying';
+    e.dieT = 0;
+    e.kbx = e.kby = 0;
+    var bb = enemyBody(e);
+    burst(S, bb.x + bb.w / 2, bb.y + bb.h / 2, [ITW.C.LTGREEN, ITW.C.GREEN, ITW.C.WHITE], 24, 80);
+    S.shake = 0.5;
+    toast(S, 'YOU BEAT THE ' + KINDS[e.kind].label + '!', 3);
+    floater(S, 'BEATEN!', bb.x + bb.w / 2 - 20, bb.y - 8, ITW.C.LTGREEN);
+    ITW.save(S);
+  }
+
+  // The beaten boss has sunk into the ground: on to the next level, or the big win.
+  function finishLevel(S) {
+    S.boss = null;
+    if (S.level >= LEVELS.length - 1) {
+      S.cat.attackT = 0;
+      S.mode = 'win';
+      S.winT = 0;
+      S.won = true;
+      S.hasProgress = true; // a reload keeps playing in the last forest
+      scareAll(S);
+      ITW.save(S);
+      return;
+    }
+    S.levelDone = { from: S.level, boss: lvl(S).boss };
+    S.level++;
+    S.bossBeaten = false;
+    setLevelMap(S);
+    var berries = S.berries;
+    resetLevelProgress(S);
+    S.berries = berries;
+    initEnemies(S, FIRST_BEAR_DELAY);
+    S.mode = 'levelDone';
+    S.winT = 0;
+    ITW.save(S);
+  }
+
+  // Space on the "level clear" screen: into the next forest.
+  function startNextLevel(S) {
+    S.mode = 'play';
+    S.levelDone = null;
+    S.cat.invuln = 1;
+    toast(S, 'LEVEL ' + (S.level + 1) + ': ' + lvl(S).name + '! BUILD A NEW DEN. WATCH OUT FOR ' +
+      KINDS[lvl(S).main].label + 'S!', 4);
+    ITW.save(S);
+  }
+
   function updateSpawner(S, dt) {
     var sp = S.spawn;
     if (S.faint || S.inDen || S.cat.hidden) return; // nobody comes while the cat is safe
+    if (S.boss) return; // while the zombie boss is around (or sinking), nobody else comes
     sp.gap = Math.max(0, sp.gap - dt);
     var i;
     for (i = 0; i < sp.bearT.length; i++) {
@@ -1251,18 +1520,20 @@
   // Enemies: walk in (wolves howl first), chase, get swiped, run off.
   // ---------------------------------------------------------------------------
   function updateEnemies(S, dt) {
-    var c = S.cat;
+    var c = S.cat, bossDone = false;
     var safe = c.hidden || !!S.faint;
     S.enemies.forEach(function (e) { updateEnemy(S, e, dt, safe); });
     // Gone off screen: remove, and start the timer for the next visit.
     S.enemies = S.enemies.filter(function (e) {
       if (!e.gone) return true;
       if (e.kind === 'bear') S.spawn.bearT[e.slot] = rand(diff(S).bearReturn);
-      if (e.kind === 'rabbit') S.spawn.rabbitT = rand(diff(S).rabbitReturn);
+      if (e.kind === 'rabbit') S.spawn.rabbitT = Math.max(S.spawn.rabbitT || 0, rand(diff(S).rabbitReturn) * lvl(S).rabbitMul);
+      if (e.boss) { if (S.boss && S.boss.beaten) bossDone = true; else bossLeft(S); }
       return false;
     });
+    if (bossDone) finishLevel(S);
     if (!wolvesActive(S) && S.spawn.wolfT !== null && S.spawn.wolfT <= 0 && S.spawn.wolvesWereOut) {
-      S.spawn.wolfT = rand(diff(S).wolfReturn);
+      S.spawn.wolfT = rand(diff(S).wolfReturn) * lvl(S).wolfMul;
     }
     S.spawn.wolvesWereOut = wolvesActive(S);
     separateEnemies(S);
@@ -1273,12 +1544,12 @@
     e.flash = Math.max(0, e.flash - dt);
     e.invuln = Math.max(0, e.invuln - dt);
     e.pause = Math.max(0, e.pause - dt);
-    if (safe && e.state !== 'flee') e.state = 'flee';
+    if (safe && e.state !== 'flee' && e.state !== 'dying') e.state = 'flee';
 
     if (e.state === 'enter') {
       applyKnockback(e, dt, false);
       if (stepToward(e, e.inside, K.enter * spd * dt)) {
-        if (e.kind === 'wolf') {
+        if (K.base === 'wolf') {
           e.state = 'howl';
           e.howlT = WOLF_HOWL_SECS;
           e.face = c.x < e.x ? 'left' : 'right';
@@ -1299,6 +1570,18 @@
       return;
     }
 
+    if (e.state === 'dying') {
+      // the beaten zombie flashes, then sinks into the ground in a green poof
+      e.dieT += dt;
+      e.flash = 0.2;
+      if (e.dieT >= BOSS_DIE_SECS) {
+        var bb = enemyBody(e);
+        burst(S, bb.x + bb.w / 2, bb.y + bb.h, [ITW.C.LTGREEN, ITW.C.GREEN, ITW.C.LTGRAY], 16, 50);
+        e.gone = true;
+      }
+      return;
+    }
+
     if (e.state === 'flee') {
       var exit = nearestExit(e);
       if (stepToward(e, exit, K.flee * dt)) e.gone = true;
@@ -1309,7 +1592,8 @@
     // chase
     applyKnockback(e, dt, true);
     if (e.pause > 0) { e.dash = false; return; }
-    if (e.kind === 'rabbit') { updateRabbitChase(S, e, dt, K.chase * spd); return; }
+    if (K.base === 'rabbit') { updateRabbitChase(S, e, dt, K.chase * spd); return; }
+    if (e.boss && updateBossLunge(S, e, dt, K.lunge * spd)) return;
     var ef = enemyFeet(e);
     var cf = catFeet(c);
     var dx = (cf.x + cf.w / 2) - (ef.x + ef.w / 2);
@@ -1369,11 +1653,41 @@
       }
     }
     if (!e.dash) return;
-    var feet = KINDS.rabbit.feet;
+    var feet = KINDS[e.kind].feet;
     var bx = moveAxis(e, feet, 'x', e.hdx * speed * dt);
     var by = moveAxis(e, feet, 'y', e.hdy * speed * dt);
     e.walkT += dt;
     if (bx && by) { e.stuckT = 1; e.dash = false; e.hopT = RABBIT_REST_SECS * 0.5; }
+  }
+
+  // Phase 5: the zombie bear and wolf walk after the cat, and every few seconds stop with a
+  // "!" (the warning), then lunge in a straight line. Returns true while it is doing that.
+  function updateBossLunge(S, e, dt, speed) {
+    if (e.windup > 0) {
+      e.windup -= dt;
+      if (e.windup <= 0) {
+        var ef = enemyFeet(e), cf = catFeet(S.cat);
+        var dx = (cf.x + cf.w / 2) - (ef.x + ef.w / 2), dy = (cf.y + cf.h / 2) - (ef.y + ef.h / 2);
+        var len = Math.sqrt(dx * dx + dy * dy) || 1;
+        e.hdx = dx / len; e.hdy = dy / len;
+        e.lunge = BOSS_LUNGE_SECS;
+        if (Math.abs(dx) > 0.5) e.face = dx < 0 ? 'left' : 'right';
+      }
+      return true;
+    }
+    if (e.lunge > 0) {
+      e.lunge -= dt;
+      var feet = KINDS[e.kind].feet;
+      var bx = moveAxis(e, feet, 'x', e.hdx * speed * dt);
+      var by = moveAxis(e, feet, 'y', e.hdy * speed * dt);
+      e.walkT += dt * 2;
+      if (bx && by) e.lunge = 0;
+      if (e.lunge <= 0) e.lungeT = rand(BOSS_LUNGE_EVERY);
+      return true;
+    }
+    e.lungeT -= dt;
+    if (e.lungeT <= 0) { e.windup = BOSS_WINDUP_SECS; return true; }
+    return false;
   }
 
   // Enemies push each other apart a little so two never stack into one.
@@ -1601,6 +1915,8 @@
         if (ch === 'B') cx.drawImage(art.bush, x, y);
       }
     }
+    // Phase 5: dusk or night on later levels
+    if (CUR_LEVEL.tint) { cx.fillStyle = CUR_LEVEL.tint; cx.fillRect(0, 0, cv.width, cv.height); }
     return cv;
   }
 
@@ -1669,22 +1985,33 @@
   }
 
   function drawEnemy(ctx, e, S) {
-    var art = ITW.art[e.kind];
-    var f = e.kind === 'rabbit' ? (e.dash ? 1 : 0) : Math.floor(e.walkT * (e.kind === 'wolf' ? 9 : 6)) % 2;
+    var K = KINDS[e.kind], art = ITW.art[e.kind], base = K.base, sc = K.scale || 1;
+    var f = base === 'rabbit' ? (e.dash ? 1 : 0) : Math.floor(e.walkT * (base === 'wolf' ? 9 : 6)) % 2;
     var flash = e.flash > 0 && Math.floor(e.flash * 20) % 2 === 0;
     var set = flash ? (e.face === 'left' ? art.leftFlash : art.rightFlash)
                     : (e.face === 'left' ? art.left : art.right);
     var img = set[f];
-    if (e.kind === 'rabbit' && S.goreOn && !flash) img = (e.face === 'left' ? art.goreLeft : art.goreRight)[f];
-    if (e.state === 'howl' && !flash) img = e.face === 'left' ? art.howlLeft : art.howlRight;
+    if (base === 'rabbit' && S.goreOn && !flash) img = (e.face === 'left' ? art.goreLeft : art.goreRight)[f];
+    if ((e.state === 'howl' || e.windup > 0) && !flash && art.howlLeft) img = e.face === 'left' ? art.howlLeft : art.howlRight;
     var feet = enemyFeet(e);
+    var sink = 0;
+    if (e.state === 'dying') {
+      // sinks into the ground and fades
+      var k = Math.min(1, e.dieT / BOSS_DIE_SECS);
+      sink = Math.round(k * 10);
+      ctx.globalAlpha = Math.max(0, 1 - k * k);
+    }
     ctx.fillStyle = 'rgba(11,13,20,0.35)';
-    ctx.fillRect(Math.round(feet.x), Math.round(feet.y + feet.h - 1 + MAP_Y), feet.w, 2);
-    drawSprite(ctx, img, e.x, e.y + MAP_Y);
-    if (e.state === 'howl') {
-      // the warning: a bouncing "!" over each wolf
+    ctx.fillRect(Math.round(feet.x), Math.round(feet.y + feet.h - 1 + MAP_Y), feet.w, 2 * sc);
+    var shiver = e.windup > 0 ? (Math.floor(S.time * 20) % 2 ? 1 : -1) : 0;
+    drawSprite(ctx, img, e.x + shiver, e.y + MAP_Y + sink, sc);
+    ctx.globalAlpha = 1;
+    if (e.state === 'howl' || e.windup > 0) {
+      // the warning: a bouncing "!" over each wolf (and over a zombie about to lunge)
       var bounce = Math.floor(S.time * 8) % 2;
-      ITW.drawText(ctx, '!', e.x + 8, e.y - 9 - bounce + MAP_Y, ITW.C.CREAM, 1, { outline: ITW.C.OUTLINE });
+      var w = img.width * sc;
+      ITW.drawText(ctx, '!', e.x + Math.round(w / 2) - 3, e.y - 9 - bounce + MAP_Y, e.boss ? ITW.C.LTGREEN : ITW.C.CREAM, 1,
+        { outline: ITW.C.OUTLINE });
     }
   }
 
@@ -1701,6 +2028,7 @@
       var img = kind === 'tree' ? (left > 0 ? art.treeThin : art.treeBare)
                                 : (left > 0 ? art.bushThin : art.bushBare);
       ctx.drawImage(img, x, y);
+      if (CUR_LEVEL.tint) { ctx.fillStyle = CUR_LEVEL.tint; ctx.fillRect(x, y, T, T); }
     });
   }
 
@@ -1711,6 +2039,7 @@
   }
 
   function drawPlane(ctx, S) {
+    if (!CUR_LEVEL.plane) return; // Phase 5: the plane is back in the first forest
     if (S.mode === 'intro' && !S.intro.crashed) return;
     drawSprite(ctx, ITW.art.plane, PLANE_POS.x, PLANE_POS.y + MAP_Y);
   }
@@ -1761,8 +2090,13 @@
     ITW.drawText(ctx, NAMES[S.nameIdx], 6, 5, C.CREAM);
     // Phase 4: the difficulty, next to the name
     var D = diff(S);
-    panel(ctx, 4 + nw, 2, ITW.textWidth(D.label) + 8, 14);
+    var dw = ITW.textWidth(D.label) + 8;
+    panel(ctx, 4 + nw, 2, dw, 14);
     ITW.drawText(ctx, D.label, 8 + nw, 5, C[D.color]);
+    // Phase 5: which level
+    var lt = 'LV' + (S.level + 1);
+    panel(ctx, 6 + nw + dw, 2, ITW.textWidth(lt) + 8, 14);
+    ITW.drawText(ctx, lt, 10 + nw + dw, 5, C.LTGREEN);
     drawHearts(ctx, S);
     drawFaints(ctx, S);
     // Bottom: the inventory bar.
@@ -1770,6 +2104,7 @@
     // Right: what the den needs next.
     var w = 150, x = W - 2 - w;
     panel(ctx, x, 2, w, 14);
+    if (bossFight(S)) { drawBossBar(ctx, S, x, w); return; }
     if (S.stage >= STAGES.length) {
       ITW.drawText(ctx, 'DEN: DONE!', x + 4, 5, C.LTGREEN);
       return;
@@ -1790,6 +2125,26 @@
     ITW.drawText(ctx, stx, cx, 5, S.prog.stick >= st.need.stick ? C.LTGREEN : C.WHITE);
     cx -= 10;
     drawSprite(ctx, ITW.art.stick, cx, 4);
+  }
+
+  // Phase 5: the zombie boss's name and how many swipes are left, as a green bar.
+  ITW.BOSS_BAR = { x: W - 152, w: 150 };
+  function drawBossBar(ctx, S, x, w) {
+    var C = ITW.C, B = S.boss;
+    var coming = !B.out;
+    var label = KINDS[B.kind].label;
+    var blink = coming && Math.floor(S.time * 3) % 2 === 0;
+    ITW.drawText(ctx, label, x + 4, 5, blink ? C.WHITE : C.LTGREEN);
+    var bx = x + 4 + ITW.textWidth(label) + 5, bw = x + w - 4 - bx, by = 6, bh = 5;
+    ctx.fillStyle = col(C.OUTLINE);
+    ctx.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
+    ctx.fillStyle = col(C.NAVY);
+    ctx.fillRect(bx, by, bw, bh);
+    var left = Math.max(0, B.max - B.hits);
+    ctx.fillStyle = col(C.LTGREEN);
+    ctx.fillRect(bx, by, Math.round(bw * left / B.max), bh);
+    ctx.fillStyle = col(C.GREEN);
+    ctx.fillRect(bx, by + bh - 2, Math.round(bw * left / B.max), 2);
   }
 
   // Phase 3 inventory bar (bottom left): sticks and moss with counts, three dots for
@@ -1904,7 +2259,7 @@
     ctx.drawImage(mapCanvas, shake, MAP_Y);
     drawPickedSources(ctx, S, shake);
     drawPlane(ctx, S);
-    drawSmoke(ctx, S, 0, MAP_Y, 1);
+    if (CUR_LEVEL.plane) drawSmoke(ctx, S, 0, MAP_Y, 1);
     drawDen(ctx, S);
     drawGore(ctx, S, true);
     if (S.mode === 'play' && !S.faint && !S.inDen) drawTargetMarker(ctx, S);
@@ -1971,7 +2326,8 @@
 
     // Phase 4: difficulty (Up/Down) and gore (G), on one line under the name
     var D = diff(S);
-    var parts = [['LEVEL: ', C.LTGRAY], [D.label, C[D.color]], [' (UP/DOWN)   ', C.LTGRAY],
+    // (Phase 5: called DIFFICULTY now, since the game has real levels)
+    var parts = [['DIFFICULTY: ', C.LTGRAY], [D.label, C[D.color]], [' (UP/DOWN)   ', C.LTGRAY],
                  ['GORE: ', C.LTGRAY], [S.goreOn ? 'ON' : 'OFF', S.goreOn ? C.RED : C.LTGRAY], [' (G)', C.LTGRAY]];
     var full = parts.map(function (p) { return p[0]; }).join('');
     var lx = Math.round((W - ITW.textWidth(full)) / 2);
@@ -1981,7 +2337,7 @@
     });
 
     // Start prompt
-    var prompt = S.hasProgress ? 'PRESS SPACE TO CONTINUE'
+    var prompt = S.hasProgress ? 'PRESS SPACE TO CONTINUE LEVEL ' + (S.level + 1)
       : (S.won ? 'PRESS SPACE TO PLAY AGAIN' : 'PRESS SPACE TO START');
     if (Math.floor(S.time * 2) % 2 === 0) {
       ITW.drawText(ctx, prompt, (W - ITW.textWidth(prompt)) / 2, 157, C.WHITE, 1, { outline: C.OUTLINE });
@@ -2040,15 +2396,41 @@
     });
     // Phase 4: the level and how many times the cat fainted on the way
     var D = diff(S);
-    var st = 'LEVEL: ' + D.label + '    FAINTS: ' + S.faintCount;
+    var st = 'DIFFICULTY: ' + D.label + '    FAINTS: ' + S.faintCount;
     var sx = Math.round((W - ITW.textWidth(st) - 10) / 2);
-    ITW.drawText(ctx, 'LEVEL: ', sx, y0 + boxH - 13, C.LTGRAY);
-    ITW.drawText(ctx, D.label, sx + 42, y0 + boxH - 13, C[D.color]);
-    var fx = sx + (('LEVEL: ' + D.label + '    ').length) * 6;
+    ITW.drawText(ctx, 'DIFFICULTY: ', sx, y0 + boxH - 13, C.LTGRAY);
+    ITW.drawText(ctx, D.label, sx + 72, y0 + boxH - 13, C[D.color]);
+    var fx = sx + (('DIFFICULTY: ' + D.label + '    ').length) * 6;
     drawSprite(ctx, ITW.art.dizzy, fx, y0 + boxH - 14);
     ITW.drawText(ctx, 'FAINTS: ' + S.faintCount, fx + 10, y0 + boxH - 13, C.WHITE);
     if (S.winT > 0.8 && Math.floor(S.time * 2) % 2 === 0) {
       var p = 'SPACE: KEEP PLAYING   J: NEW GAME';
+      ITW.drawText(ctx, p, (W - ITW.textWidth(p)) / 2, y0 + boxH + 6, C.WHITE, 1, { outline: C.OUTLINE });
+    }
+  }
+
+  // Phase 5: "Level clear!" between levels.
+  function drawLevelDone(ctx, S) {
+    var C = ITW.C, D = S.levelDone || { from: S.level - 1, boss: LEVELS[Math.max(0, S.level - 1)].boss };
+    ctx.fillStyle = 'rgba(11,13,20,0.72)';
+    ctx.fillRect(0, 0, W, H);
+    var boxH = 120, y0 = Math.round((H - boxH) / 2);
+    panel(ctx, 20, y0, W - 40, boxH);
+    var t1 = 'LEVEL ' + (D.from + 1) + ' CLEAR!';
+    ITW.drawText(ctx, t1, (W - ITW.textWidth(t1, 2)) / 2, y0 + 8, C.LTGREEN, 2, { outline: C.OUTLINE });
+    // the beaten zombie and the cat
+    var zimg = ITW.art[D.boss].left[0];
+    drawSprite(ctx, zimg, W / 2 - zimg.width - 30, y0 + 30 + (32 - zimg.height * 2) / 2, 2);
+    var hop = Math.floor(S.time * 3) % 2;
+    drawSprite(ctx, ITW.art.cat.down[0], W / 2 + 26, y0 + 32 - hop, 2);
+    var t2 = 'YOU BEAT THE ' + KINDS[D.boss].label + '!';
+    ITW.drawText(ctx, t2, (W - ITW.textWidth(t2)) / 2, y0 + 70, C.CREAM, 1, { outline: C.OUTLINE });
+    var t3 = 'NEXT: LEVEL ' + (S.level + 1) + ' - ' + lvl(S).name;
+    ITW.drawText(ctx, t3, (W - ITW.textWidth(t3)) / 2, y0 + 84, C.WHITE, 1, { outline: C.OUTLINE });
+    var t4 = 'WATCH OUT FOR ' + KINDS[lvl(S).main].label + 'S!';
+    ITW.drawText(ctx, t4, (W - ITW.textWidth(t4)) / 2, y0 + 96, C.ORANGE, 1, { outline: C.OUTLINE });
+    if (S.winT > 0.8 && Math.floor(S.time * 2) % 2 === 0) {
+      var p = 'SPACE: GO ON';
       ITW.drawText(ctx, p, (W - ITW.textWidth(p)) / 2, y0 + boxH + 6, C.WHITE, 1, { outline: C.OUTLINE });
     }
   }
@@ -2059,6 +2441,7 @@
     if (S.mode === 'intro') { drawIntroHint(ctx, S); return; }
     if (S.mode === 'story') { drawStory(ctx, S); return; }
     drawHUD(ctx, S);
+    if (S.mode === 'levelDone') { drawLevelDone(ctx, S); return; }
     if (S.mode === 'win') { drawWin(ctx, S); return; }
     drawToast(ctx, S);
   };
@@ -2067,7 +2450,9 @@
   ITW._internal = {
     rectSolid: rectSolid, catFeet: catFeet, bearFeet: bearFeet, bearBody: bearBody,
     catBody: catBody, enemyFeet: enemyFeet, enemyBody: enemyBody, DEN: DEN, ENTRIES: ENTRIES,
-    tileAt: tileAt, KINDS: KINDS, WAKE_POS: WAKE_POS, CAT_START: CAT_START, MAX_ENEMIES: DIFFICULTY.normal.maxEnemies,
+    tileAt: tileAt, KINDS: KINDS, WAKE_POS: WAKE_POS, BOSS_SPOTS: BOSS_SPOTS, LEVELS: LEVELS, BOSSES: BOSSES,
+    BOSS_WARN_SECS: BOSS_WARN_SECS, BOSS_RETURN_SECS: BOSS_RETURN_SECS, BOSS_WINDUP_SECS: BOSS_WINDUP_SECS,
+    BOSS_DIE_SECS: BOSS_DIE_SECS, rectSolidOn: function (map, r) { var m = MAP; MAP = map; var v = rectSolid(r); MAP = m; return v; }, CAT_START: CAT_START, MAX_ENEMIES: DIFFICULTY.normal.maxEnemies,
     DIFFICULTY: DIFFICULTY, FAINTS_HUD: FAINTS_HUD,
     INTRO: INTRO, attackBox: attackBox, INV: INV, resKey: resKey, sourceKind: sourceKind
   };

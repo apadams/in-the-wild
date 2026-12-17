@@ -543,6 +543,65 @@
     return out;
   }
 
+  // ---------------------------------------------------------------------------
+  // Phase 5: zombie bosses. The same animals, but green and undead: sickly green fur,
+  // a glowing red eye, and a row of black stitches across the body. The game draws them 2x.
+  // ---------------------------------------------------------------------------
+  var ZOMBIE = {
+    bear:   { map: { 6: C.GREEN, 5: C.DKGREEN, 7: C.LTGRAY }, eyes: [[5, 6], [5, 5]],
+              stitch: function () { return { y: 10, x0: 13, x1: 19, ticks: [14, 17] }; } },
+    wolf:   { map: { 12: C.GREEN, 11: C.DKGREEN, 13: C.LTGRAY }, eyes: [[4, 5]],
+              stitch: function () { return { y: 8, x0: 9, x1: 15, ticks: [10, 13] }; } },
+    rabbit: { map: { 13: C.LTGREEN, 12: C.GREEN, 10: C.DKGREEN }, eyes: [],
+              stitch: function (f) { return { y: f === 0 ? 10 : 9, x0: 7, x1: 11, ticks: [8, 10] }; } }
+  };
+
+  function zombify(g, kind, frame) {
+    var Z = ZOMBIE[kind], out = g.copy();
+    for (var i = 0; i < out.px.length; i++) {
+      var c = out.px[i];
+      if (c !== -1 && Z.map[c] !== undefined) out.px[i] = Z.map[c];
+    }
+    Z.eyes.forEach(function (p) { out.set(p[0], p[1], C.RED); });
+    var st = Z.stitch(frame);
+    var body = function (x, y) { var c = out.get(x, y); return c !== -1 && c !== undefined && c !== C.OUTLINE; };
+    for (var x = st.x0; x <= st.x1; x++) if (body(x, st.y)) out.set(x, st.y, C.OUTLINE);
+    st.ticks.forEach(function (x) {
+      if (body(x, st.y - 1)) out.set(x, st.y - 1, C.OUTLINE);
+      if (body(x, st.y + 1)) out.set(x, st.y + 1, C.OUTLINE);
+    });
+    return out;
+  }
+
+  function zombieFrames(kind) {
+    var white = function (c) { return c === C.OUTLINE ? C.OUTLINE : C.WHITE; };
+    var make = kind === 'bear' ? bearGrid : kind === 'wolf' ? function (f) { return wolfGrid(f, false); }
+                                                           : function (f) { return rabbitGrid(f, false); };
+    var out = { left: [], right: [], leftFlash: [], rightFlash: [], goreLeft: [], goreRight: [] };
+    for (var f = 0; f < 2; f++) {
+      var g = zombify(make(f), kind, f), m = g.mirrorX();
+      out.left.push(g.toCanvas());
+      out.right.push(m.toCanvas());
+      out.leftFlash.push(g.toCanvas(white));
+      out.rightFlash.push(m.toCanvas(white));
+      if (kind === 'rabbit') {
+        var r = zombify(rabbitGrid(f, true), kind, f);
+        out.goreLeft.push(r.toCanvas());
+        out.goreRight.push(r.mirrorX().toCanvas());
+      }
+    }
+    if (kind === 'wolf') {
+      var h = zombify(wolfGrid(0, true), kind, 0);
+      out.howlLeft = h.toCanvas();
+      out.howlRight = h.mirrorX().toCanvas();
+    } else {
+      // the "about to lunge" look: frame 1 (mid-step), reared back a little
+      out.howlLeft = out.left[1];
+      out.howlRight = out.right[1];
+    }
+    return out;
+  }
+
   // The faint counter's icon: a little dizzy star, like the ones that spin when the cat faints.
   var DIZZY_ICON = [
     '...0...',
@@ -933,6 +992,10 @@
     // Phase 4
     art.rabbit = rabbitFrames();
     art.dizzy = Grid.fromRows(DIZZY_ICON).toCanvas();
+    // Phase 5
+    art.zbear = zombieFrames('bear');
+    art.zwolf = zombieFrames('wolf');
+    art.zrabbit = zombieFrames('rabbit');
     ITW.art = art;
     return art;
   };
